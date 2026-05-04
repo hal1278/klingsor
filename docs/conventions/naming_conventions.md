@@ -3,7 +3,7 @@
 この文書は, repo 内の architecture-level symbol に対する命名規則を定義する.
 この文書は個別 symbol の rename 表ではない. 新しい symbol を作るとき, または既存 symbol の妥当性を判断するときの基準を定義する.
 
-## 1. Purpose
+## Purpose
 
 この文書の目的は次である.
 
@@ -12,7 +12,7 @@
 - architecture 上で未確定の事項を名前で確定しない.
 - 新規 symbol の命名と既存 symbol の採用判断を一貫させる.
 
-## 2. Scope
+## Scope
 
 この規則の対象は次である.
 
@@ -36,7 +36,7 @@
 
 ただし, local symbol であっても architecture concept を表す場合は, この規則に従う.
 
-## 3. General style
+## General style
 
 文書本文は日本語で書く.
 code identifier は英語表記を維持する.
@@ -53,9 +53,9 @@ Rust symbol は, 原則として Rust の一般的な命名規則に従う.
 | module                    | `snake_case`           |
 
 ただし, `SignalCode` enum variant は GNSS 仕様表記を優先するため例外とする.
-詳細は [5. GNSS signal code exception](#5-gnss-signal-code-exception) で定義する.
+詳細は [GNSS signal code exception](#gnss-signal-code-exception) で定義する.
 
-## 4. Layered naming model
+## Layered naming model
 
 architecture-level type 名は, 原則として次の語順で構成する.
 
@@ -85,7 +85,7 @@ multi-word term は project glossary 上の atomic term として扱う.
 名前が長くなりすぎる場合は, separator や略語で解決しない.
 責務分割が過密でないかを先に確認する.
 
-### 4.1. Qualifier
+### Qualifier
 
 `Qualifier` は, 時間性, 生成段階, 由来, 適用範囲を表す語である.
 
@@ -150,7 +150,7 @@ ExplicitBlockStateProvider
 `Runtime` は乱用しない.
 単に実行時に使われるというだけでは `Runtime` を付けない.
 
-### 4.2. DomainTerm
+### DomainTerm
 
 `DomainTerm` は, GNSS または simulator domain 上の対象を表す語である.
 
@@ -172,11 +172,11 @@ ExplicitBlockStateProvider
 | `Waveform`      | signal synthesis の対象となる waveform.                       |
 
 `Satellite` は現時点の domain term として採用する.
-ただし, `SatelliteId::number` の意味論は全 constellation に対する最終 model ではない.
+ただし, `SatelliteId` の意味論は全 constellation に対する最終 model ではない.
 PRN, SVID, RINEX satellite id, space vehicle number が全 constellation で同一とは限らないため,
 詳細は `architecture/open_issues.md` で扱う.
 
-### 4.3. RoleSuffix
+### RoleSuffix
 
 `RoleSuffix` は architecture 上の主分類を表し, type 名の末尾に置く.
 
@@ -303,7 +303,7 @@ SignalBlockState
 例:
 
 ```text
-BlockStateProvider
+SignalBlockStateProvider
 ExplicitBlockStateProvider
 ```
 
@@ -370,7 +370,7 @@ SatelliteId
 
 `Id` と `Index` は厳密に区別する.
 
-## 5. GNSS signal code exception
+## GNSS signal code exception
 
 `SignalCode` enum variant は, Rust の通常の acronym normalization の例外とする.
 `SignalCode` enum variant は, GNSS 仕様書, ICD, または一般的な signal code 表記に準拠する.
@@ -395,7 +395,7 @@ SignalCode::E5aI
 
 この例外は `SignalCode` に限定する. 他の enum に同様の例外を導入する場合は, その enum ごとに明示的に定義する.
 
-## 6. Acronym and initialism policy
+## Acronym and initialism policy
 
 通常の Rust symbol では, acronym / initialism も `UpperCamelCase` の 1 word として扱う.
 
@@ -417,7 +417,7 @@ SignalCode::E5aI
 
 `SignalCode` enum variant はこの規則の例外である.
 
-## 7. Codec and compatibility-profile naming
+## Codec and compatibility-profile naming
 
 codec 名は, contract が一意に定まる範囲で具体的にする.
 
@@ -441,7 +441,7 @@ general format と compatibility profile を混同しない.
 
 `PocketSdrIq8` を compatibility profile として維持するか, general codec 名と分けるかは未確定事項として `issues.md` で扱う.
 
-## 8. Ambiguity rules
+## Ambiguity rules
 
 名前が複数の責務に読める場合は避ける.
 
@@ -456,7 +456,7 @@ general format と compatibility profile を混同しない.
 
 曖昧な名前が必要に見える場合は, 先に責務分割を確認する.
 
-## 9. Length rules
+## Length rules
 
 名前が長くなりすぎる場合, separator を導入しない.
 
@@ -477,7 +477,7 @@ ExplicitProviderSignalInitialBlockStateEntry
 
 この場合, `ExplicitInitialStateEntry` の field として `RuntimeSignalId` と `BlockSignalState` を持たせる方が自然である.
 
-## 10. Current naming decisions
+## Current naming decisions
 
 現時点の確定事項は次である.
 
@@ -489,14 +489,14 @@ ExplicitProviderSignalInitialBlockStateEntry
 - 通常の acronym / initialism は Rust style に従い, `Iq8`, `Tcp`, `Gnss` のように扱う.
 - `WaveformRegistry` ではなく `WaveformSynthesizer` を使う.
 
-## 11. Open naming issues
+## Open naming issues
 
 以下は未確定である.
 
 - `OutputSpec`, `RuntimeOutputSpec`, `RuntimeOutput` のどれを採用するか.
 - `PocketSdrIq8` を compatibility profile として維持するか, general codec 名と分けるか.
 - `ProviderTopology` / `ProviderSignalEntry` の dense index ownership.
-- `SatelliteId::number` の意味論.
+- `SatelliteId` の意味論.
 - `Iq8`, `PocketSdrIq8`, `SignedInterleavedIq8` など codec/profile 名の最終整理.
 
 未確定事項の詳細議論は `issues.md` で扱う. この文書では, 命名規則に影響する未確定事項として列挙する.

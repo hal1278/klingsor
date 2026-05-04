@@ -17,4 +17,4 @@
 - `models/signal_synthesis_model.md`: signal synthesis model
 - `models/output_model.md`: output model
 - `crate_mapping.md`: architecture model と crate 責務の対応
-- `open_issues.md`: 未確定事項
+- `../issues.md`: 未確定事項
