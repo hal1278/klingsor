@@ -1,0 +1,20 @@
+# Architecture
+
+この directory は, repo の architecture を定義する.
+
+## Scope
+
+この directory は, repo が満たすべき責務境界, modelを定義する.
+
+実装順序, module layout, 旧実装削除手順は扱わない.
+
+## Documents
+
+- `principles.md`: 最上位設計原則
+- `models/domain_model.md`: domain model
+- `models/execution_model.md`: execution model
+- `models/state_model.md`: state model
+- `models/signal_synthesis_model.md`: signal synthesis model
+- `models/output_model.md`: output model
+- `crate_mapping.md`: architecture model と crate 責務の対応
+- `open_issues.md`: 未確定事項
