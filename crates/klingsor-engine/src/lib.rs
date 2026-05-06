@@ -1,4 +1,18 @@
-//! Minimal `klingsor-engine` skeleton.
+//! Runtime assembly primitives for the simulator engine.
 //!
-//! Engine runtime assembly, providers, output, effects, and observe surfaces are
-//! intentionally outside the current implementation slice.
+//! This crate owns runtime signal inventory, provider topology, and provider
+//! execution surfaces. Output, effects, observe, CLI parsing, and end-to-end
+//! run execution are outside the current implementation slice.
+
+mod runtime;
+mod state_provider;
+mod topology;
+
+pub use runtime::{
+    validate_runtime_signal_inventory, EngineError, RuntimeSignalEntry, RuntimeSignalId,
+};
+pub use state_provider::{
+    ExplicitInitialStateEntry, ExplicitProviderSpec, ExplicitSignalBlockStateProvider,
+    SignalBlockStateProvider, SignalBlockStateProviderSpec,
+};
+pub use topology::{ProviderSignalEntry, ProviderTopology};
