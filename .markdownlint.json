@@ -1,5 +1,11 @@
 {
+  "MD003": { "style": "atx" },
   "MD004": { "style": "dash" },
   "MD013": false,
-  "MD035": { "style": "---" }
+  "MD035": { "style": "---" },
+  "MD046": { "style": "fenced" },
+  "MD048": { "style": "backtick" },
+  "MD049": { "style": "asterisk" },
+  "MD050": { "style": "asterisk" },
+  "MD055": { "style": "no_leading_or_trailing" }
 }
