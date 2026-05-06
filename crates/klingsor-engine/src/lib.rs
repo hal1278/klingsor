@@ -14,7 +14,8 @@ mod topology;
 pub use output::{OutputCodecSpec, OutputSpec, PacketizationSpec, TransportSpec};
 pub use run::BlockLoopState;
 pub use runtime::{
-    validate_runtime_signal_inventory, EngineError, RuntimeSignalEntry, RuntimeSignalId,
+    validate_runtime_signal_inventory, EngineError, RuntimeScenario, RuntimeSignalEntry,
+    RuntimeSignalId,
 };
 pub use state_provider::{
     ExplicitInitialStateEntry, ExplicitProviderSpec, ExplicitSignalBlockStateProvider,

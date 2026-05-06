@@ -1,8 +1,13 @@
 use core::fmt;
 use std::collections::HashSet;
 
-use klingsor_domain::{BlockEpochError, SignalSpec};
+use klingsor_domain::{BlockEpochError, BlockSpec, GpstDuration, SignalSpec};
 use klingsor_waveform::WaveformSynthesisError;
+
+use crate::output::OutputSpec;
+use crate::state_provider::SignalBlockStateProviderSpec;
+
+const NANOS_PER_SECOND: i128 = 1_000_000_000;
 
 /// Semantic signal identifier that is stable within one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -56,6 +61,80 @@ pub fn validate_runtime_signal_inventory(
     Ok(())
 }
 
+/// Engine-facing declarative runtime scenario.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RuntimeScenario {
+    pub duration: GpstDuration,
+    pub block_spec: BlockSpec,
+    pub signals: Vec<RuntimeSignalEntry>,
+    pub state_provider: SignalBlockStateProviderSpec,
+    pub output: OutputSpec,
+}
+
+impl RuntimeScenario {
+    /// Creates a runtime scenario and validates run-level invariants.
+    pub fn new(
+        duration: GpstDuration,
+        block_spec: BlockSpec,
+        signals: Vec<RuntimeSignalEntry>,
+        state_provider: SignalBlockStateProviderSpec,
+        output: OutputSpec,
+    ) -> Result<Self, EngineError> {
+        validate_runtime_signal_inventory(&signals)?;
+        validate_run_duration(duration, block_spec)?;
+
+        Ok(Self {
+            duration,
+            block_spec,
+            signals,
+            state_provider,
+            output,
+        })
+    }
+}
+
+fn validate_run_duration(
+    duration: GpstDuration,
+    block_spec: BlockSpec,
+) -> Result<u64, EngineError> {
+    let duration_nanoseconds = duration.nanoseconds();
+    if duration_nanoseconds <= 0 {
+        return Err(EngineError::NonPositiveRunDuration { duration });
+    }
+
+    let sample_rate_hz = block_spec.sample_rate_hz().get();
+    let scaled_duration = duration_nanoseconds
+        .checked_mul(i128::from(sample_rate_hz))
+        .ok_or(EngineError::RunDurationSampleCountOutOfRange {
+            duration,
+            sample_rate_hz,
+        })?;
+
+    if scaled_duration % NANOS_PER_SECOND != 0 {
+        return Err(EngineError::RunDurationNotIntegerSampleCount {
+            duration,
+            sample_rate_hz,
+        });
+    }
+
+    let sample_count = u64::try_from(scaled_duration / NANOS_PER_SECOND).map_err(|_| {
+        EngineError::RunDurationSampleCountOutOfRange {
+            duration,
+            sample_rate_hz,
+        }
+    })?;
+
+    let block_samples = block_spec.block_samples();
+    if u128::from(sample_count) % block_samples as u128 != 0 {
+        return Err(EngineError::RunDurationNotBlockMultiple {
+            sample_count,
+            block_samples,
+        });
+    }
+
+    Ok(sample_count)
+}
+
 /// Error returned by `klingsor-engine` runtime and provider construction.
 #[derive(Debug, Clone, PartialEq)]
 pub enum EngineError {
@@ -78,6 +157,23 @@ pub enum EngineError {
     /// Packet sample count must be a positive integer multiple of block samples.
     PacketSamplesNotBlockMultiple {
         packet_samples: usize,
+        block_samples: usize,
+    },
+    /// Run duration must be strictly positive.
+    NonPositiveRunDuration { duration: GpstDuration },
+    /// Run duration must map to an integer sample count.
+    RunDurationNotIntegerSampleCount {
+        duration: GpstDuration,
+        sample_rate_hz: u64,
+    },
+    /// Run duration sample count must fit the engine block/sample index domain.
+    RunDurationSampleCountOutOfRange {
+        duration: GpstDuration,
+        sample_rate_hz: u64,
+    },
+    /// Run duration must span a whole number of blocks.
+    RunDurationNotBlockMultiple {
+        sample_count: u64,
         block_samples: usize,
     },
     /// Block epoch construction failed.
@@ -120,6 +216,34 @@ impl fmt::Display for EngineError {
                 f,
                 "packet sample count must be a multiple of block samples: packet_samples={packet_samples}, block_samples={block_samples}"
             ),
+            Self::NonPositiveRunDuration { duration } => write!(
+                f,
+                "run duration must be positive: duration_nanoseconds={}",
+                duration.nanoseconds()
+            ),
+            Self::RunDurationNotIntegerSampleCount {
+                duration,
+                sample_rate_hz,
+            } => write!(
+                f,
+                "run duration is not representable as an integer sample count: duration_nanoseconds={}, sample_rate_hz={sample_rate_hz}",
+                duration.nanoseconds()
+            ),
+            Self::RunDurationSampleCountOutOfRange {
+                duration,
+                sample_rate_hz,
+            } => write!(
+                f,
+                "run duration sample count is out of range: duration_nanoseconds={}, sample_rate_hz={sample_rate_hz}",
+                duration.nanoseconds()
+            ),
+            Self::RunDurationNotBlockMultiple {
+                sample_count,
+                block_samples,
+            } => write!(
+                f,
+                "run duration sample count must be a multiple of block samples: sample_count={sample_count}, block_samples={block_samples}"
+            ),
             Self::BlockEpoch { source } => {
                 write!(f, "block epoch construction failed: {source}")
             }
@@ -143,13 +267,83 @@ impl std::error::Error for EngineError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use klingsor_domain::{Constellation, SatelliteId, SignalCode, SignalSpec};
+    use std::path::PathBuf;
+
+    use klingsor_domain::{
+        BlockSpec, Constellation, SampleRateHz, SatelliteId, SignalBlockState, SignalCode,
+        SignalSpec,
+    };
+
+    use crate::{
+        ExplicitInitialStateEntry, ExplicitProviderSpec, OutputCodecSpec, PacketizationSpec,
+        TransportSpec,
+    };
 
     fn signal(number: u16) -> SignalSpec {
         SignalSpec::new(
             SatelliteId::new(Constellation::Gps, number),
             SignalCode::L1CA,
         )
+    }
+
+    fn block_spec() -> BlockSpec {
+        BlockSpec::new(SampleRateHz::new(1_000).unwrap(), 10).unwrap()
+    }
+
+    fn duration_for_samples(samples: i128) -> GpstDuration {
+        GpstDuration::from_nanoseconds(samples * 1_000_000)
+    }
+
+    fn state(amplitude: f32) -> SignalBlockState {
+        SignalBlockState::new(0.0, 0.0, 0.0, amplitude)
+    }
+
+    fn signals() -> Vec<RuntimeSignalEntry> {
+        vec![
+            RuntimeSignalEntry::new(RuntimeSignalId::new(42), signal(1)),
+            RuntimeSignalEntry::new(RuntimeSignalId::new(7), signal(2)),
+        ]
+    }
+
+    fn state_provider() -> SignalBlockStateProviderSpec {
+        SignalBlockStateProviderSpec::Explicit(ExplicitProviderSpec::new(vec![
+            ExplicitInitialStateEntry::new(RuntimeSignalId::new(42), state(0.42)),
+            ExplicitInitialStateEntry::new(RuntimeSignalId::new(7), state(0.7)),
+        ]))
+    }
+
+    fn output_for(block_spec: BlockSpec) -> OutputSpec {
+        OutputSpec::new(
+            OutputCodecSpec::PocketSdrIq8,
+            PacketizationSpec::new(block_spec, block_spec.block_samples()).unwrap(),
+            TransportSpec::File {
+                path: PathBuf::from("out.iq"),
+            },
+        )
+    }
+
+    #[test]
+    fn runtime_scenario_preserves_declarative_values() {
+        let duration = duration_for_samples(20);
+        let block_spec = block_spec();
+        let signals = signals();
+        let state_provider = state_provider();
+        let output = output_for(block_spec);
+
+        let scenario = RuntimeScenario::new(
+            duration,
+            block_spec,
+            signals.clone(),
+            state_provider.clone(),
+            output.clone(),
+        )
+        .unwrap();
+
+        assert_eq!(scenario.duration, duration);
+        assert_eq!(scenario.block_spec, block_spec);
+        assert_eq!(scenario.signals, signals);
+        assert_eq!(scenario.state_provider, state_provider);
+        assert_eq!(scenario.output, output);
     }
 
     #[test]
@@ -181,5 +375,205 @@ mod tests {
                 spec: duplicate_spec,
             })
         );
+    }
+
+    #[test]
+    fn runtime_scenario_rejects_duplicate_runtime_signal_ids() {
+        let result = RuntimeScenario::new(
+            duration_for_samples(10),
+            block_spec(),
+            vec![
+                RuntimeSignalEntry::new(RuntimeSignalId::new(7), signal(1)),
+                RuntimeSignalEntry::new(RuntimeSignalId::new(7), signal(2)),
+            ],
+            state_provider(),
+            output_for(block_spec()),
+        );
+
+        assert_eq!(
+            result,
+            Err(EngineError::DuplicateRuntimeSignalId {
+                id: RuntimeSignalId::new(7),
+            })
+        );
+    }
+
+    #[test]
+    fn runtime_scenario_rejects_duplicate_signal_specs() {
+        let duplicate_spec = signal(1);
+        let result = RuntimeScenario::new(
+            duration_for_samples(10),
+            block_spec(),
+            vec![
+                RuntimeSignalEntry::new(RuntimeSignalId::new(1), duplicate_spec),
+                RuntimeSignalEntry::new(RuntimeSignalId::new(2), duplicate_spec),
+            ],
+            state_provider(),
+            output_for(block_spec()),
+        );
+
+        assert_eq!(
+            result,
+            Err(EngineError::DuplicateSignalSpec {
+                spec: duplicate_spec,
+            })
+        );
+    }
+
+    #[test]
+    fn duration_not_representable_as_integer_sample_count_is_rejected() {
+        let block_spec = BlockSpec::new(SampleRateHz::new(4).unwrap(), 1).unwrap();
+        let duration = GpstDuration::from_nanoseconds(125_000_000);
+        let result = RuntimeScenario::new(
+            duration,
+            block_spec,
+            signals(),
+            state_provider(),
+            output_for(block_spec),
+        );
+
+        assert_eq!(
+            result,
+            Err(EngineError::RunDurationNotIntegerSampleCount {
+                duration,
+                sample_rate_hz: 4,
+            })
+        );
+    }
+
+    #[test]
+    fn non_positive_duration_is_rejected() {
+        let duration = GpstDuration::from_nanoseconds(0);
+        let result = RuntimeScenario::new(
+            duration,
+            block_spec(),
+            signals(),
+            state_provider(),
+            output_for(block_spec()),
+        );
+
+        assert_eq!(
+            result,
+            Err(EngineError::NonPositiveRunDuration { duration })
+        );
+    }
+
+    #[test]
+    fn duration_sample_count_out_of_range_is_rejected() {
+        let duration =
+            GpstDuration::from_nanoseconds((i128::from(u64::MAX) + 1) * NANOS_PER_SECOND);
+        let result = RuntimeScenario::new(
+            duration,
+            block_spec(),
+            signals(),
+            state_provider(),
+            output_for(block_spec()),
+        );
+
+        assert_eq!(
+            result,
+            Err(EngineError::RunDurationSampleCountOutOfRange {
+                duration,
+                sample_rate_hz: 1_000,
+            })
+        );
+    }
+
+    #[test]
+    fn duration_not_spanning_integer_number_of_blocks_is_rejected() {
+        let result = RuntimeScenario::new(
+            duration_for_samples(15),
+            block_spec(),
+            signals(),
+            state_provider(),
+            output_for(block_spec()),
+        );
+
+        assert_eq!(
+            result,
+            Err(EngineError::RunDurationNotBlockMultiple {
+                sample_count: 15,
+                block_samples: 10,
+            })
+        );
+    }
+
+    #[test]
+    fn duration_spanning_exactly_one_block_is_accepted() {
+        let scenario = RuntimeScenario::new(
+            duration_for_samples(10),
+            block_spec(),
+            signals(),
+            state_provider(),
+            output_for(block_spec()),
+        )
+        .unwrap();
+
+        assert_eq!(scenario.duration, duration_for_samples(10));
+    }
+
+    #[test]
+    fn duration_spanning_multiple_blocks_is_accepted() {
+        let scenario = RuntimeScenario::new(
+            duration_for_samples(30),
+            block_spec(),
+            signals(),
+            state_provider(),
+            output_for(block_spec()),
+        )
+        .unwrap();
+
+        assert_eq!(scenario.duration, duration_for_samples(30));
+    }
+
+    #[test]
+    fn runtime_scenario_construction_does_not_instantiate_live_state_provider() {
+        let provider_with_missing_state =
+            SignalBlockStateProviderSpec::Explicit(ExplicitProviderSpec::new(Vec::new()));
+
+        let scenario = RuntimeScenario::new(
+            duration_for_samples(10),
+            block_spec(),
+            signals(),
+            provider_with_missing_state,
+            output_for(block_spec()),
+        );
+
+        assert!(scenario.is_ok());
+    }
+
+    #[test]
+    fn runtime_scenario_construction_does_not_open_files_or_sockets() {
+        let file_output = OutputSpec::new(
+            OutputCodecSpec::PocketSdrIq8,
+            PacketizationSpec::new(block_spec(), 10).unwrap(),
+            TransportSpec::File {
+                path: PathBuf::from("no/such/directory/out.iq"),
+            },
+        );
+        let tcp_output = OutputSpec::new(
+            OutputCodecSpec::PocketSdrIq8,
+            PacketizationSpec::new(block_spec(), 10).unwrap(),
+            TransportSpec::Tcp {
+                bind: "127.0.0.1:1".parse().unwrap(),
+            },
+        );
+
+        RuntimeScenario::new(
+            duration_for_samples(10),
+            block_spec(),
+            signals(),
+            state_provider(),
+            file_output,
+        )
+        .unwrap();
+        RuntimeScenario::new(
+            duration_for_samples(10),
+            block_spec(),
+            signals(),
+            state_provider(),
+            tcp_output,
+        )
+        .unwrap();
     }
 }
