@@ -1,0 +1,15 @@
+//! Shared domain value types for the simulator.
+//!
+//! This crate owns static signal identity, block/time values, and generic
+//! signal block state. It does not own waveform synthesis, runtime assembly,
+//! provider implementations, output, or CLI configuration.
+
+mod block;
+mod signal;
+mod time;
+
+pub use block::{
+    BlockEpoch, BlockEpochError, BlockSpec, BlockSpecError, SampleRateHz, SampleRateHzError,
+};
+pub use signal::{Constellation, SatelliteId, SignalBlockState, SignalCode, SignalSpec};
+pub use time::{GpstDuration, GpstTime};
