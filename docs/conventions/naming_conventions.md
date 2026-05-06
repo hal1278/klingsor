@@ -32,7 +32,7 @@
 - local variable
 - private helper function
 - test 内だけの短命な fixture name
-- - 一時的な prototype name
+- 一時的な prototype name
 
 ただし, local symbol であっても architecture concept を表す場合は, この規則に従う.
 
@@ -60,7 +60,7 @@ Rust symbol は, 原則として Rust の一般的な命名規則に従う.
 architecture-level type 名は, 原則として次の語順で構成する.
 
 ```text
-[Qualifier*] + [DomainTerm] + [RoleSuffix]
+[ContextModifier*] + [SubjectTerm] + [RoleSuffix]
 ```
 
 この形式は, すべての symbol に 3 層を必ず含めるという意味ではない. 必要な層だけを使う.
@@ -70,46 +70,59 @@ architecture-level type 名は, 原則として次の語順で構成する.
 ```text
 SignalBlockState
 ExplicitProviderSpec
-ProviderSignalEntry
+RuntimeSignalEntry
 WaveformSynthesizer
 OutputSpec
-SignalRuntimeId
+RuntimeSignalId
 ExplicitInitialStateEntry
-RuntimeSignalEntry
+SignalBlockStateProvider
+ExplicitSignalBlockStateProvider
 ```
 
-層境界は `_`, `-`, 特殊な capitalization 等で表現せず, 固定語彙, 語順, `RoleSuffix` によって表す.
+RoleSuffix は末尾の語で判定する.
+
+RoleSuffix 語彙に含まれる語であっても, 末尾でない場合は SubjectTerm または glossary term の一部として使ってよい. その場合, その語は primary role を表さない.
+
+例:
+
+```text
+ExplicitProviderSpec
+```
+
+この名前の primary role は Spec である. Provider は provider を subject として表す語であり, この型が live provider であることを意味しない.
+
+例:
+
+```text
+SignalBlockStateProvider
+```
+
+この名前の primary role は Provider である. SignalBlockState は供給対象を表す subject term である.
+
+層境界は \_, -, 特殊な capitalization 等で表現しない.
+層境界は, 語順, 末尾 RoleSuffix, controlled vocabulary, glossary によって表す.
 
 multi-word term は project glossary 上の atomic term として扱う.
 
 名前が長くなりすぎる場合は, separator や略語で解決しない.
 責務分割が過密でないかを先に確認する.
 
-### Qualifier
+### ContextModifier
 
-`Qualifier` は, 時間性, 生成段階, 由来, 適用範囲を表す語である.
+`ContextModifier` は, lifecycle, source, phase, normalization stage などを表す修飾語である.
 
-当面使用する qualifier は次である.
+`ContextModifier` は少数に限定する. architecture role や domain subject を表す語を `ContextModifier` として使わない.
 
-| Qualifier  | 意味                                                                         |
-| ---------- | ---------------------------------------------------------------------------- |
-| `Block`    | block 粒度                                                                   |
-| `Explicit` | physical/scripted/interactive model ではなく, 明示指定された入力に基づくもの |
-| `Initial`  | 初期条件                                                                     |
-| `Provider` | provider 側のcontext                                                         |
-| `Runtime`  | file/config から正規化され, run 内で使われるもの                             |
+当面使用する `ContextModifier` は次である.
 
-#### `Block`
+| ContextModifier | 意味 |
+| --- | --- |
+| `Initial`       | 初期条件 |
+| `Explicit`      | physical/scripted/interactive model ではなく, 明示指定された入力に基づくもの |
+| `Runtime`       | file/config から正規化され, run 内で意味を持つもの |
 
-`Block` は block 粒度を表す.
-
-妥当な例:
-
-```text
-SignalBlockState
-BlockEpoch
-BlockSpec
-```
+`Provider`, `Topology`, `Block`, `Signal`, `Output`, `Waveform` は `ContextModifier` ではない.
+これらは `SubjectTerm`, glossary term, または末尾に現れる `RoleSuffix` として扱う.
 
 #### `Explicit`
 
@@ -132,7 +145,7 @@ ExplicitBlockStateProvider
 妥当な例:
 
 ```text
-
+ExplicitInitialStateEntry
 ```
 
 毎 block 更新される state には `Initial` を付けない.
@@ -144,32 +157,37 @@ ExplicitBlockStateProvider
 妥当な例:
 
 ```text
-
+RuntimeScenario
+RuntimeSignalEntry
 ```
 
 `Runtime` は乱用しない.
 単に実行時に使われるというだけでは `Runtime` を付けない.
 
-### DomainTerm
+### SubjectTerm
 
-`DomainTerm` は, GNSS または simulator domain 上の対象を表す語である.
+`SubjectTerm` は, 名前が扱う中心対象を表す語または語列である.
 
-当面使用する domain term は次である.
+`SubjectTerm` は単一 word とは限らない. `SignalBlockState`, `RuntimeSignal`, `ProviderTopology` のような multi-word term は, 必要に応じて glossary term として扱う.
 
-| DomainTerm      | 意味                                                          |
-| --------------- | ------------------------------------------------------------- |
-| `Block`         | fixed-size execution unit.                                    |
-| `Codec`         | sample representation への符号化.                             |
-| `Epoch`         | block sequence 上の時点または番号.                            |
-| `Output`        | 生成 sample を外部へ出すための output model.                  |
-| `Packetization` | output unit への区切り.                                       |
-| `Provider`      | state を供給する provider.                                    |
-| `Satellite`     | constellation 内の space vehicle identity を表す domain term. |
-| `Scenario`      | simulation run の構成.                                        |
-| `Signal`        | GNSS signal.                                                  |
-| `Topology`      | provider construction に使う関係構造.                         |
-| `Transport`     | file/TCP 等の外部転送先.                                      |
-| `Waveform`      | signal synthesis の対象となる waveform.                       |
+当面使用する主要な `SubjectTerm` または glossary term は次である.
+
+| SubjectTerm | 意味 |
+| --- | --- |
+| `Block` | fixed-size execution unit. |
+| `Codec` | sample representation への符号化. |
+| `Epoch` | block sequence 上の時点または番号. |
+| `Output` | 生成 sample を外部へ出すための output model. |
+| `Packetization` | output unit への区切り. |
+| `Provider` | state を供給する provider model. |
+| `ProviderTopology` | provider construction に使う topology. |
+| `RuntimeSignal` | runtime signal inventory 内の signal. |
+| `Satellite` | constellation 内の satellite identity を表す domain term. |
+| `Scenario` | simulation run の構成. |
+| `Signal` | GNSS signal. |
+| `SignalBlockState` | signal ごとの block 粒度 receive state. |
+| `Transport` | file/TCP 等の外部転送先. |
+| `Waveform` | signal synthesis の対象となる waveform. |
 
 `Satellite` は現時点の domain term として採用する.
 ただし, `SatelliteId` の意味論は全 constellation に対する最終 model ではない.
@@ -178,7 +196,10 @@ PRN, SVID, RINEX satellite id, space vehicle number が全 constellation で同�
 
 ### RoleSuffix
 
-`RoleSuffix` は architecture 上の主分類を表し, type 名の末尾に置く.
+`RoleSuffix` は architecture 上の primary role を表し, type 名の末尾に置く.
+
+`RoleSuffix` は末尾の語で判定する.
+`RoleSuffix` 語彙に含まれる語であっても, 末尾でない場合は `SubjectTerm` または glossary term の一部として扱う.
 
 architecture-level type の primary role suffix は, 当面次の集合に制限する.
 
@@ -304,7 +325,7 @@ SignalBlockState
 
 ```text
 SignalBlockStateProvider
-ExplicitBlockStateProvider
+ExplicitSignalBlockStateProvider
 ```
 
 ##### `Synthesizer`
@@ -342,7 +363,7 @@ ProviderTopology
 禁止例:
 
 ```text
-SignalRuntimeId を dense array index として使う.
+RuntimeSignalId を dense array index として使う.
 ProviderSignalIndex を stable semantic id として保存する.
 ```
 
@@ -356,7 +377,7 @@ ProviderSignalIndex を stable semantic id として保存する.
 例:
 
 ```text
-SignalRuntimeId
+RuntimeSignalId
 SatelliteId
 ```
 
@@ -456,6 +477,13 @@ general format と compatibility profile を混同しない.
 
 曖昧な名前が必要に見える場合は, 先に責務分割を確認する.
 
+次の読み替え規則を用いる.
+
+- 末尾の `RoleSuffix` が primary role を決める.
+- `RoleSuffix` 語彙に含まれる語が末尾以外に現れる場合, それは `SubjectTerm` または glossary term の一部として扱う.
+- `ContextModifier` として使える語は限定する.
+- `Provider`, `Topology`, `Block` を `ContextModifier` として使わない.
+
 ## Length rules
 
 名前が長くなりすぎる場合, separator を導入しない.
@@ -475,19 +503,23 @@ general format と compatibility profile を混同しない.
 ExplicitProviderSignalInitialBlockStateEntry
 ```
 
-この場合, `ExplicitInitialStateEntry` の field として `RuntimeSignalId` と `BlockSignalState` を持たせる方が自然である.
+この場合, `ExplicitInitialStateEntry` の field として `RuntimeSignalId` と `SignalBlockState` を持たせる方が自然である.
 
 ## Current naming decisions
 
 現時点の確定事項は次である.
 
 - RoleSuffix は `Config`, `Spec`, `State`, `Provider`, `Topology`, `Entry`, `Id`, `Index`, `Synthesizer` とする.
+
+- type 名は, 原則として `[ContextModifier*] + [SubjectTerm] + [RoleSuffix]` として読む.
+- primary role は末尾の `RoleSuffix` で判定する.
 - 明示指定 provider family には `Manual` ではなく `Explicit` を使う.
 - `Manual` は将来の interactive manual control 用に予約する.
 - runtime signal inventory の要素は `RuntimeSignalEntry` とする.
+- signal block state を供給する live object は `SignalBlockStateProvider` とする.
+- explicit input に基づく signal block state provider は `ExplicitSignalBlockStateProvider` とする.
 - `SignalCode::L1CA` のように, `SignalCode` enum variant は GNSS 仕様表記を優先する.
 - 通常の acronym / initialism は Rust style に従い, `Iq8`, `Tcp`, `Gnss` のように扱う.
-- `WaveformRegistry` ではなく `WaveformSynthesizer` を使う.
 
 ## Open naming issues
 
