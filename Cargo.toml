@@ -15,3 +15,4 @@ publish = false
 [workspace.dependencies]
 num-complex = "0.4.6"
 klingsor-domain = { path = "crates/klingsor-domain" }
+klingsor-waveform = { path = "crates/klingsor-waveform" }

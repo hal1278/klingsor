@@ -1,7 +1,8 @@
 use core::fmt;
 use std::collections::HashSet;
 
-use klingsor_domain::SignalSpec;
+use klingsor_domain::{BlockEpochError, SignalSpec};
+use klingsor_waveform::WaveformSynthesisError;
 
 /// Semantic signal identifier that is stable within one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -70,6 +71,12 @@ pub enum EngineError {
     ExtraExplicitInitialState { id: RuntimeSignalId },
     /// Provider output buffer length must match provider topology length.
     ProviderOutputBufferLengthMismatch { expected: usize, actual: usize },
+    /// Composite output buffer length must match `BlockSpec.block_samples()`.
+    CompositeOutputBufferLengthMismatch { expected: usize, actual: usize },
+    /// Block epoch construction failed.
+    BlockEpoch { source: BlockEpochError },
+    /// Waveform synthesis failed.
+    WaveformSynthesis { source: WaveformSynthesisError },
 }
 
 impl fmt::Display for EngineError {
@@ -94,11 +101,29 @@ impl fmt::Display for EngineError {
                 f,
                 "provider output buffer length mismatch: expected {expected}, got {actual}"
             ),
+            Self::CompositeOutputBufferLengthMismatch { expected, actual } => write!(
+                f,
+                "composite output buffer length mismatch: expected {expected}, got {actual}"
+            ),
+            Self::BlockEpoch { source } => {
+                write!(f, "block epoch construction failed: {source}")
+            }
+            Self::WaveformSynthesis { source } => {
+                write!(f, "waveform synthesis failed: {source}")
+            }
         }
     }
 }
 
-impl std::error::Error for EngineError {}
+impl std::error::Error for EngineError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::BlockEpoch { source } => Some(source),
+            Self::WaveformSynthesis { source } => Some(source),
+            _ => None,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

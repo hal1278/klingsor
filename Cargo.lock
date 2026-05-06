@@ -21,6 +21,8 @@ name = "klingsor-engine"
 version = "0.1.0"
 dependencies = [
  "klingsor-domain",
+ "klingsor-waveform",
+ "num-complex",
 ]
 
 [[package]]
