@@ -1,14 +1,17 @@
 //! Runtime assembly primitives for the simulator engine.
 //!
-//! This crate owns runtime signal inventory, provider topology, and provider
-//! execution surfaces. Output, effects, observe, CLI parsing, and end-to-end
-//! run execution are outside the current implementation slice.
+//! This crate owns runtime signal inventory, provider topology, provider
+//! execution surfaces, and declarative output specifications. Effects,
+//! observe, CLI parsing, and end-to-end run execution are outside the current
+//! implementation slice.
 
+mod output;
 mod run;
 mod runtime;
 mod state_provider;
 mod topology;
 
+pub use output::{OutputCodecSpec, OutputSpec, PacketizationSpec, TransportSpec};
 pub use run::BlockLoopState;
 pub use runtime::{
     validate_runtime_signal_inventory, EngineError, RuntimeSignalEntry, RuntimeSignalId,

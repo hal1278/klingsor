@@ -73,6 +73,13 @@ pub enum EngineError {
     ProviderOutputBufferLengthMismatch { expected: usize, actual: usize },
     /// Composite output buffer length must match `BlockSpec.block_samples()`.
     CompositeOutputBufferLengthMismatch { expected: usize, actual: usize },
+    /// Packet sample count must be non-zero.
+    ZeroPacketSamples,
+    /// Packet sample count must be a positive integer multiple of block samples.
+    PacketSamplesNotBlockMultiple {
+        packet_samples: usize,
+        block_samples: usize,
+    },
     /// Block epoch construction failed.
     BlockEpoch { source: BlockEpochError },
     /// Waveform synthesis failed.
@@ -104,6 +111,14 @@ impl fmt::Display for EngineError {
             Self::CompositeOutputBufferLengthMismatch { expected, actual } => write!(
                 f,
                 "composite output buffer length mismatch: expected {expected}, got {actual}"
+            ),
+            Self::ZeroPacketSamples => f.write_str("packet sample count must be non-zero"),
+            Self::PacketSamplesNotBlockMultiple {
+                packet_samples,
+                block_samples,
+            } => write!(
+                f,
+                "packet sample count must be a multiple of block samples: packet_samples={packet_samples}, block_samples={block_samples}"
             ),
             Self::BlockEpoch { source } => {
                 write!(f, "block epoch construction failed: {source}")
