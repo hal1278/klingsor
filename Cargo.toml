@@ -1,8 +1,17 @@
 [workspace]
-members = ["crates/klingsor-domain"]
+members = [
+    "crates/klingsor-domain",
+    "crates/klingsor-waveform",
+    "crates/klingsor-engine",
+    "crates/klingsor-cli",
+]
 resolver = "2"
 
 [workspace.package]
 edition = "2021"
 license = "MIT OR Apache-2.0"
 publish = false
+
+[workspace.dependencies]
+num-complex = "0.4.6"
+klingsor-domain = { path = "crates/klingsor-domain" }
