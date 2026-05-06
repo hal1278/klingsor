@@ -62,7 +62,7 @@ impl ExplicitSignalBlockStateProvider {
     /// Constructs an explicit provider and validates coverage against topology.
     pub fn new(
         topology: &ProviderTopology,
-        spec: ExplicitProviderSpec,
+        spec: &ExplicitProviderSpec,
     ) -> Result<Self, EngineError> {
         let mut id_to_dense_index = HashMap::with_capacity(topology.signals.len());
         for (dense_index, signal) in topology.signals.iter().enumerate() {
@@ -163,7 +163,7 @@ mod tests {
             ExplicitInitialStateEntry::new(RuntimeSignalId::new(7), state(0.7)),
             ExplicitInitialStateEntry::new(RuntimeSignalId::new(42), state(0.42)),
         ]);
-        let mut provider = ExplicitSignalBlockStateProvider::new(&topology, spec).unwrap();
+        let mut provider = ExplicitSignalBlockStateProvider::new(&topology, &spec).unwrap();
         let mut out = vec![state(0.0); topology.len()];
 
         provider.fill_block_states(epoch(), &mut out).unwrap();
@@ -179,7 +179,7 @@ mod tests {
             state(0.42),
         )]);
 
-        let result = ExplicitSignalBlockStateProvider::new(&topology, spec);
+        let result = ExplicitSignalBlockStateProvider::new(&topology, &spec);
 
         assert!(matches!(
             result,
@@ -197,7 +197,7 @@ mod tests {
             ExplicitInitialStateEntry::new(RuntimeSignalId::new(100), state(1.0)),
         ]);
 
-        let result = ExplicitSignalBlockStateProvider::new(&topology, spec);
+        let result = ExplicitSignalBlockStateProvider::new(&topology, &spec);
 
         assert!(matches!(
             result,
@@ -215,7 +215,7 @@ mod tests {
             ExplicitInitialStateEntry::new(RuntimeSignalId::new(7), state(0.7)),
         ]);
 
-        let result = ExplicitSignalBlockStateProvider::new(&topology, spec);
+        let result = ExplicitSignalBlockStateProvider::new(&topology, &spec);
 
         assert!(matches!(
             result,
@@ -231,7 +231,7 @@ mod tests {
             ExplicitInitialStateEntry::new(RuntimeSignalId::new(42), state(0.42)),
             ExplicitInitialStateEntry::new(RuntimeSignalId::new(7), state(0.7)),
         ]);
-        let mut provider = ExplicitSignalBlockStateProvider::new(&topology, spec).unwrap();
+        let mut provider = ExplicitSignalBlockStateProvider::new(&topology, &spec).unwrap();
         let mut out = vec![state(0.0); 1];
 
         assert_eq!(
@@ -250,7 +250,7 @@ mod tests {
             ExplicitInitialStateEntry::new(RuntimeSignalId::new(7), state(0.7)),
             ExplicitInitialStateEntry::new(RuntimeSignalId::new(42), state(0.42)),
         ]);
-        let mut provider = ExplicitSignalBlockStateProvider::new(&topology, spec).unwrap();
+        let mut provider = ExplicitSignalBlockStateProvider::new(&topology, &spec).unwrap();
         let mut out = vec![state(0.0); 2];
 
         provider.fill_block_states(epoch(), &mut out).unwrap();

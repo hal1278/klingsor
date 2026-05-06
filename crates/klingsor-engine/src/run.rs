@@ -3,7 +3,10 @@ use klingsor_domain::{BlockEpoch, BlockSpec, SignalBlockState};
 use klingsor_waveform::WaveformSynthesizer;
 
 use crate::runtime::EngineError;
-use crate::state_provider::SignalBlockStateProvider;
+use crate::runtime::RuntimeScenario;
+use crate::state_provider::{
+    ExplicitSignalBlockStateProvider, SignalBlockStateProvider, SignalBlockStateProviderSpec,
+};
 use crate::topology::ProviderTopology;
 
 /// Mutable state for reusable one-block composite synthesis.
@@ -82,21 +85,38 @@ where
     }
 }
 
+impl BlockLoopState<ExplicitSignalBlockStateProvider> {
+    /// Builds live explicit-provider block loop state from a runtime scenario.
+    pub fn from_runtime_scenario(scenario: &RuntimeScenario) -> Result<Self, EngineError> {
+        let topology = ProviderTopology::from_runtime_signals(scenario.signals())?;
+        let provider = match scenario.state_provider() {
+            SignalBlockStateProviderSpec::Explicit(explicit_spec) => {
+                ExplicitSignalBlockStateProvider::new(&topology, explicit_spec)?
+            }
+        };
+
+        Ok(Self::new(scenario.block_spec(), topology, provider))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
     use klingsor_domain::{
-        BlockEpoch, BlockSpec, Constellation, SampleRateHz, SatelliteId, SignalBlockState,
-        SignalCode, SignalSpec,
+        BlockEpoch, BlockSpec, Constellation, GpstDuration, SampleRateHz, SatelliteId,
+        SignalBlockState, SignalCode, SignalSpec,
     };
     use klingsor_waveform::WaveformSynthesisError;
+
+    use std::path::PathBuf;
 
     use super::*;
     use crate::{
         ExplicitInitialStateEntry, ExplicitProviderSpec, ExplicitSignalBlockStateProvider,
-        ProviderTopology, RuntimeSignalEntry, RuntimeSignalId,
+        OutputCodecSpec, OutputSpec, PacketizationSpec, ProviderTopology, RuntimeSignalEntry,
+        RuntimeSignalId, TransportSpec,
     };
 
     fn block_spec() -> BlockSpec {
@@ -121,6 +141,10 @@ mod tests {
         SignalBlockState::new(0.0, 0.0, 0.0, amplitude)
     }
 
+    fn valid_scenario_duration() -> GpstDuration {
+        GpstDuration::from_nanoseconds(8_000_000)
+    }
+
     fn topology(entries: &[(u32, SignalSpec)]) -> ProviderTopology {
         let signals: Vec<_> = entries
             .iter()
@@ -141,7 +165,47 @@ mod tests {
                 })
                 .collect(),
         );
-        ExplicitSignalBlockStateProvider::new(topology, spec).unwrap()
+        ExplicitSignalBlockStateProvider::new(topology, &spec).unwrap()
+    }
+
+    fn output_with_file_path(path: &str) -> OutputSpec {
+        OutputSpec::new(
+            OutputCodecSpec::PocketSdrIq8,
+            PacketizationSpec::new(block_spec(), block_spec().block_samples()).unwrap(),
+            TransportSpec::File {
+                path: PathBuf::from(path),
+            },
+        )
+    }
+
+    fn explicit_state_provider_spec(
+        states: &[(u32, SignalBlockState)],
+    ) -> SignalBlockStateProviderSpec {
+        SignalBlockStateProviderSpec::Explicit(ExplicitProviderSpec::new(
+            states
+                .iter()
+                .map(|(id, state)| {
+                    ExplicitInitialStateEntry::new(RuntimeSignalId::new(*id), *state)
+                })
+                .collect(),
+        ))
+    }
+
+    fn scenario(
+        entries: &[(u32, SignalSpec)],
+        states: &[(u32, SignalBlockState)],
+    ) -> RuntimeScenario {
+        RuntimeScenario::new(
+            valid_scenario_duration(),
+            block_spec(),
+            entries
+                .iter()
+                .map(|(id, spec)| RuntimeSignalEntry::new(RuntimeSignalId::new(*id), *spec))
+                .collect(),
+            explicit_state_provider_spec(states),
+            output_with_file_path("out.iq"),
+        )
+        .unwrap()
     }
 
     fn synthesize(
@@ -324,6 +388,125 @@ mod tests {
     fn klingsor_engine_delegates_signal_code_dispatch_to_waveform_synthesizer() {
         let out = synthesize(&[(1, qzss_signal(1))], &[(1, state(1.0))]);
 
+        assert!(out.iter().any(|sample| sample.norm_sqr() > 0.0));
+    }
+
+    #[test]
+    fn scenario_to_block_loop_assembly_constructs_live_explicit_provider() {
+        let scenario = scenario(&[(1, gps_signal(1))], &[(1, state(1.0))]);
+
+        let mut block_loop = BlockLoopState::from_runtime_scenario(&scenario).unwrap();
+        let mut out = vec![Complex32::new(0.0, 0.0); block_spec().block_samples()];
+
+        block_loop.synthesize_composite_block(0, &mut out).unwrap();
+
+        assert!(out.iter().any(|sample| sample.norm_sqr() > 0.0));
+    }
+
+    #[test]
+    fn scenario_to_block_loop_assembly_preserves_runtime_signal_order_as_provider_dense_order() {
+        let assembled = scenario(
+            &[(42, gps_signal(1)), (7, gps_signal(2))],
+            &[(7, state(0.7)), (42, state(0.42))],
+        );
+        let expected = synthesize(
+            &[(42, gps_signal(1)), (7, gps_signal(2))],
+            &[(42, state(0.42)), (7, state(0.7))],
+        );
+        let mut block_loop = BlockLoopState::from_runtime_scenario(&assembled).unwrap();
+        let mut out = vec![Complex32::new(0.0, 0.0); block_spec().block_samples()];
+
+        block_loop.synthesize_composite_block(0, &mut out).unwrap();
+
+        assert_eq!(out, expected);
+    }
+
+    #[test]
+    fn missing_explicit_provider_state_is_rejected_during_live_assembly() {
+        let scenario = scenario(
+            &[(42, gps_signal(1)), (7, gps_signal(2))],
+            &[(42, state(0.42))],
+        );
+
+        assert!(matches!(
+            BlockLoopState::from_runtime_scenario(&scenario),
+            Err(EngineError::MissingExplicitInitialState { id })
+                if id == RuntimeSignalId::new(7)
+        ));
+    }
+
+    #[test]
+    fn extra_explicit_provider_state_is_rejected_during_live_assembly() {
+        let scenario = scenario(
+            &[(42, gps_signal(1)), (7, gps_signal(2))],
+            &[(42, state(0.42)), (7, state(0.7)), (100, state(1.0))],
+        );
+
+        assert!(matches!(
+            BlockLoopState::from_runtime_scenario(&scenario),
+            Err(EngineError::ExtraExplicitInitialState { id })
+                if id == RuntimeSignalId::new(100)
+        ));
+    }
+
+    #[test]
+    fn duplicate_explicit_provider_state_is_rejected_during_live_assembly() {
+        let scenario = scenario(
+            &[(42, gps_signal(1)), (7, gps_signal(2))],
+            &[(42, state(0.42)), (42, state(0.5)), (7, state(0.7))],
+        );
+
+        assert!(matches!(
+            BlockLoopState::from_runtime_scenario(&scenario),
+            Err(EngineError::DuplicateExplicitInitialState { id })
+                if id == RuntimeSignalId::new(42)
+        ));
+    }
+
+    #[test]
+    fn scenario_assembly_does_not_open_file_paths_or_bind_tcp_sockets() {
+        let file_scenario = RuntimeScenario::new(
+            valid_scenario_duration(),
+            block_spec(),
+            vec![RuntimeSignalEntry::new(
+                RuntimeSignalId::new(1),
+                gps_signal(1),
+            )],
+            explicit_state_provider_spec(&[(1, state(1.0))]),
+            output_with_file_path("no/such/directory/out.iq"),
+        )
+        .unwrap();
+        let tcp_scenario = RuntimeScenario::new(
+            valid_scenario_duration(),
+            block_spec(),
+            vec![RuntimeSignalEntry::new(
+                RuntimeSignalId::new(1),
+                gps_signal(1),
+            )],
+            explicit_state_provider_spec(&[(1, state(1.0))]),
+            OutputSpec::new(
+                OutputCodecSpec::PocketSdrIq8,
+                PacketizationSpec::new(block_spec(), block_spec().block_samples()).unwrap(),
+                TransportSpec::Tcp {
+                    bind: "127.0.0.1:1".parse().unwrap(),
+                },
+            ),
+        )
+        .unwrap();
+
+        BlockLoopState::from_runtime_scenario(&file_scenario).unwrap();
+        BlockLoopState::from_runtime_scenario(&tcp_scenario).unwrap();
+    }
+
+    #[test]
+    fn scenario_assembly_does_not_encode_complex32_samples_to_bytes() {
+        let scenario = scenario(&[(1, gps_signal(1))], &[(1, state(1.0))]);
+        let mut block_loop = BlockLoopState::from_runtime_scenario(&scenario).unwrap();
+        let mut out: Vec<Complex32> = vec![Complex32::new(0.0, 0.0); block_spec().block_samples()];
+
+        block_loop.synthesize_composite_block(0, &mut out).unwrap();
+
+        assert_eq!(out.len(), block_spec().block_samples());
         assert!(out.iter().any(|sample| sample.norm_sqr() > 0.0));
     }
 }

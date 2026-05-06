@@ -64,11 +64,12 @@ pub fn validate_runtime_signal_inventory(
 /// Engine-facing declarative runtime scenario.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RuntimeScenario {
-    pub duration: GpstDuration,
-    pub block_spec: BlockSpec,
-    pub signals: Vec<RuntimeSignalEntry>,
-    pub state_provider: SignalBlockStateProviderSpec,
-    pub output: OutputSpec,
+    duration: GpstDuration,
+    block_spec: BlockSpec,
+    signals: Vec<RuntimeSignalEntry>,
+    state_provider: SignalBlockStateProviderSpec,
+    output: OutputSpec,
+    run_block_count: u64,
 }
 
 impl RuntimeScenario {
@@ -81,7 +82,7 @@ impl RuntimeScenario {
         output: OutputSpec,
     ) -> Result<Self, EngineError> {
         validate_runtime_signal_inventory(&signals)?;
-        validate_run_duration(duration, block_spec)?;
+        let run_block_count = validate_run_duration(duration, block_spec)?;
 
         Ok(Self {
             duration,
@@ -89,7 +90,44 @@ impl RuntimeScenario {
             signals,
             state_provider,
             output,
+            run_block_count,
         })
+    }
+
+    /// Returns the validated run duration.
+    #[must_use]
+    pub const fn duration(&self) -> GpstDuration {
+        self.duration
+    }
+
+    /// Returns the run-level block specification.
+    #[must_use]
+    pub const fn block_spec(&self) -> BlockSpec {
+        self.block_spec
+    }
+
+    /// Returns the runtime signal inventory in deterministic dense order.
+    #[must_use]
+    pub fn signals(&self) -> &[RuntimeSignalEntry] {
+        &self.signals
+    }
+
+    /// Returns the declarative state provider specification.
+    #[must_use]
+    pub const fn state_provider(&self) -> &SignalBlockStateProviderSpec {
+        &self.state_provider
+    }
+
+    /// Returns the declarative output specification.
+    #[must_use]
+    pub const fn output(&self) -> &OutputSpec {
+        &self.output
+    }
+
+    /// Returns the validated number of blocks in this run.
+    #[must_use]
+    pub const fn run_block_count(&self) -> u64 {
+        self.run_block_count
     }
 }
 
@@ -132,7 +170,14 @@ fn validate_run_duration(
         });
     }
 
-    Ok(sample_count)
+    let block_samples_u64 = u64::try_from(block_samples).map_err(|_| {
+        EngineError::RunDurationSampleCountOutOfRange {
+            duration,
+            sample_rate_hz,
+        }
+    })?;
+
+    Ok(sample_count / block_samples_u64)
 }
 
 /// Error returned by `klingsor-engine` runtime and provider construction.
@@ -339,11 +384,12 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(scenario.duration, duration);
-        assert_eq!(scenario.block_spec, block_spec);
-        assert_eq!(scenario.signals, signals);
-        assert_eq!(scenario.state_provider, state_provider);
-        assert_eq!(scenario.output, output);
+        assert_eq!(scenario.duration(), duration);
+        assert_eq!(scenario.block_spec(), block_spec);
+        assert_eq!(scenario.signals(), signals);
+        assert_eq!(scenario.state_provider(), &state_provider);
+        assert_eq!(scenario.output(), &output);
+        assert_eq!(scenario.run_block_count(), 2);
     }
 
     #[test]
@@ -509,7 +555,8 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(scenario.duration, duration_for_samples(10));
+        assert_eq!(scenario.duration(), duration_for_samples(10));
+        assert_eq!(scenario.run_block_count(), 1);
     }
 
     #[test]
@@ -523,7 +570,8 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(scenario.duration, duration_for_samples(30));
+        assert_eq!(scenario.duration(), duration_for_samples(30));
+        assert_eq!(scenario.run_block_count(), 3);
     }
 
     #[test]
