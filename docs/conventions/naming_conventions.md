@@ -133,7 +133,7 @@ multi-word term は project glossary 上の atomic term として扱う.
 ```text
 ExplicitProviderSpec
 ExplicitInitialStateEntry
-ExplicitBlockStateProvider
+ExplicitSignalBlockStateProvider
 ```
 
 `Manual` は使わない. `Manual` は将来の interactive manual control 用に予約する.
@@ -192,7 +192,7 @@ RuntimeSignalEntry
 `Satellite` は現時点の domain term として採用する.
 ただし, `SatelliteId` の意味論は全 constellation に対する最終 model ではない.
 PRN, SVID, RINEX satellite id, space vehicle number が全 constellation で同一とは限らないため,
-詳細は `architecture/open_issues.md` で扱う.
+詳細は `issues.md` で扱う.
 
 ### RoleSuffix
 
@@ -368,7 +368,7 @@ ProviderSignalIndex を stable semantic id として保存する.
 ```
 
 `ProviderTopology` / `ProviderSignalEntry` が dense index mapping を明示的に所有するか,
-`Vec` order から導出するかは未確定であり, `architecture/open_issues.md` で扱う.
+`Vec` order から導出するかは未確定であり, `issues.md` で扱う.
 
 ##### `Id`
 
@@ -510,7 +510,6 @@ ExplicitProviderSignalInitialBlockStateEntry
 現時点の確定事項は次である.
 
 - RoleSuffix は `Config`, `Spec`, `State`, `Provider`, `Topology`, `Entry`, `Id`, `Index`, `Synthesizer` とする.
-
 - type 名は, 原則として `[ContextModifier*] + [SubjectTerm] + [RoleSuffix]` として読む.
 - primary role は末尾の `RoleSuffix` で判定する.
 - 明示指定 provider family には `Manual` ではなく `Explicit` を使う.
@@ -525,9 +524,7 @@ ExplicitProviderSignalInitialBlockStateEntry
 
 以下は未確定である.
 
-- `OutputSpec`, `RuntimeOutputSpec`, `RuntimeOutput` のどれを採用するか.
 - `PocketSdrIq8` を compatibility profile として維持するか, general codec 名と分けるか.
-- `ProviderTopology` / `ProviderSignalEntry` の dense index ownership.
 - `SatelliteId` の意味論.
 - `Iq8`, `PocketSdrIq8`, `SignedInterleavedIq8` など codec/profile 名の最終整理.
 

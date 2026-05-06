@@ -26,7 +26,7 @@
 - 実装順序
 - 個別 struct の完全な field 定義
 - config schema の詳細
-- 旧実装からの削除手順
+- 削除手順
 - test matrix の詳細
 
 ## Non-dependence on implementation

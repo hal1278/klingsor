@@ -1,0 +1,113 @@
+# Signal Synthesis Model
+
+この文書は waveform synthesis と signal-code dispatch の責務を定義する.
+
+この文書は provider, runtime scenario, output, config schema を再定義しない.
+
+## Responsibility
+
+signal synthesis model は ideal waveform synthesis を担当する.
+
+主な責務は次である.
+
+- `SignalSpec` と `SignalBlockState` から signal ごとの IQ block を生成する.
+- `SignalCode` ごとの dispatch を閉じ込める.
+- constellation-specific assignment を解決する.
+- nominal signal parameter catalog を参照する.
+- signal-code-specific algorithm を所有する.
+
+engine は signal code ごとの algorithm detail を知らない.
+provider は waveform synthesis を行わない.
+
+## Waveform Synthesizer
+
+`WaveformSynthesizer` は signal synthesis の live object である.
+
+```rust
+pub struct WaveformSynthesizer {
+    block_spec: BlockSpec,
+}
+
+impl WaveformSynthesizer {
+    pub fn new(block_spec: BlockSpec) -> Self;
+
+    pub fn synthesize_block(
+        &mut self,
+        spec: &SignalSpec,
+        state: &SignalBlockState,
+        out: &mut [num_complex::Complex32],
+    ) -> anyhow::Result<()>;
+}
+```
+
+`WaveformSynthesizer` は run-level の `BlockSpec` を保持する.
+`out.len()` は `block_spec.block_samples` と一致しなければならない.
+一致しない場合は error とする.
+
+current scope の internal IQ representation は `Complex32` とする.
+sample type 可変性を public API 全体へ型パラメータとして持ち込まない.
+
+## Allowed Internal State
+
+`WaveformSynthesizer` が保持してよいものは次に限る.
+
+- `BlockSpec`
+- signal-code dispatch
+- nominal signal catalog への参照または lookup table
+- immutable per-family constants
+- 最小限の reusable scratch/cache
+
+`WaveformSynthesizer` は次を所有しない.
+
+- runtime signal inventory
+- active signal set
+- `ProviderTopology`
+- `SignalBlockStateProvider`
+- `RuntimeScenario`
+- `RuntimeSignalId` から dense index への mapping
+- provider-derived evolving per-signal state
+
+`WaveformSynthesizer` は code phase, carrier phase, Doppler, amplitude を内部の evolving per-signal state として保持しない.
+これらは block ごとに `SignalBlockState` として渡される.
+
+## Dispatch Boundary
+
+`SignalCode` ごとの差異は `WaveformSynthesizer` 内で dispatch する.
+
+engine は `SignalCode` ごとの synth implementation を直接 `match` しない.
+engine は `RuntimeSignalEntry` を分解し, `SignalSpec` と `SignalBlockState` だけを `WaveformSynthesizer` へ渡す.
+
+current scope の synthesis target は `SignalCode::L1CA` である.
+GPS L1 C/A と QZSS L1 C/A は同じ signal code implementation で扱い, constellation-specific assignment は synthesis model 内で解決する.
+
+## Generic Core Boundary
+
+generic core には, signal code をまたいで意味が保たれる state だけを置く.
+
+L1 C/A の data sign は current scope では synthesis implementation 内の固定値として扱ってよい.
+public な code-specific state type は導入しない.
+
+将来, pilot/data distinction, secondary code, code-specific runtime state が必要になった場合は, signal synthesis model の局所的な surface として追加する.
+その場合でも, generic `SignalBlockState` へ signal-code-specific field を追加しない.
+
+## Nominal Signal Parameters
+
+nominal signal parameter catalog は signal synthesis model が所有する.
+
+`SignalSpec` は `carrier_hz` や `code_rate_hz` を stored field として持たない.
+`WaveformSynthesizer` または補助 lookup は `SignalSpec` から synthesis に必要な nominal parameter を解決する.
+
+この lookup は `SignalCode` だけから導出できるとは限らない.
+constellation, satellite assignment, frequency channel などを含む static identity を参照してよい.
+
+## Hot Path Constraints
+
+hot path では不要な抽象を避ける.
+
+current scope では次を導入しない.
+
+- dynamic plugin mechanism
+- per-sample callback
+- block loop 内の不要な allocation
+- signal code 追加のための過剰な trait object
+- active signal set を synthesizer が所有する構成

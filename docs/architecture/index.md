@@ -6,7 +6,7 @@
 
 この directory は, repo が満たすべき責務境界, modelを定義する.
 
-実装順序, module layout, 旧実装削除手順は扱わない.
+実装順序, module layout, 削除手順は扱わない.
 
 ## Documents
 
