@@ -11,7 +11,9 @@ mod runtime;
 mod state_provider;
 mod topology;
 
-pub use output::{OutputCodecSpec, OutputSpec, PacketizationSpec, TransportSpec};
+pub use output::{
+    OutputCodecSpec, OutputRunnerState, OutputSpec, PacketizationSpec, TransportSpec,
+};
 pub use run::BlockLoopState;
 pub use runtime::{
     validate_runtime_signal_inventory, EngineError, RuntimeScenario, RuntimeSignalEntry,

@@ -170,7 +170,7 @@ mod tests {
 
     fn output_with_file_path(path: &str) -> OutputSpec {
         OutputSpec::new(
-            OutputCodecSpec::PocketSdrIq8,
+            OutputCodecSpec::PocketSdrInt8x2,
             PacketizationSpec::new(block_spec(), block_spec().block_samples()).unwrap(),
             TransportSpec::File {
                 path: PathBuf::from(path),
@@ -485,7 +485,7 @@ mod tests {
             )],
             explicit_state_provider_spec(&[(1, state(1.0))]),
             OutputSpec::new(
-                OutputCodecSpec::PocketSdrIq8,
+                OutputCodecSpec::PocketSdrInt8x2,
                 PacketizationSpec::new(block_spec(), block_spec().block_samples()).unwrap(),
                 TransportSpec::Tcp {
                     bind: "127.0.0.1:1".parse().unwrap(),

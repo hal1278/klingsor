@@ -1,9 +1,11 @@
 mod codec;
 mod packetization;
+mod runner;
 mod transport;
 
 pub use self::codec::OutputCodecSpec;
 pub use self::packetization::PacketizationSpec;
+pub use self::runner::OutputRunnerState;
 pub use self::transport::TransportSpec;
 
 /// Declarative output specification.
@@ -44,7 +46,7 @@ mod tests {
 
     #[test]
     fn output_spec_preserves_codec_packetization_and_transport_values() {
-        let codec = OutputCodecSpec::PocketSdrIq8;
+        let codec = OutputCodecSpec::PocketSdrInt8x2;
         let packetization = PacketizationSpec::new(block_spec(), 4092).unwrap();
         let transport = TransportSpec::File {
             path: PathBuf::from("out.iq"),
@@ -63,7 +65,7 @@ mod tests {
         let packetization =
             PacketizationSpec::new(block_spec(), block_spec().block_samples()).unwrap();
         let output = OutputSpec::new(
-            OutputCodecSpec::PocketSdrIq8,
+            OutputCodecSpec::PocketSdrInt8x2,
             packetization,
             TransportSpec::Tcp {
                 bind: "127.0.0.1:0".parse().unwrap(),

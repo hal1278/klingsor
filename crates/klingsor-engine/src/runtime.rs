@@ -197,6 +197,8 @@ pub enum EngineError {
     ProviderOutputBufferLengthMismatch { expected: usize, actual: usize },
     /// Composite output buffer length must match `BlockSpec.block_samples()`.
     CompositeOutputBufferLengthMismatch { expected: usize, actual: usize },
+    /// Output runner input block length must match `BlockSpec.block_samples()`.
+    OutputBlockLengthMismatch { expected: usize, actual: usize },
     /// Packet sample count must be non-zero.
     ZeroPacketSamples,
     /// Packet sample count must be a positive integer multiple of block samples.
@@ -252,6 +254,10 @@ impl fmt::Display for EngineError {
             Self::CompositeOutputBufferLengthMismatch { expected, actual } => write!(
                 f,
                 "composite output buffer length mismatch: expected {expected}, got {actual}"
+            ),
+            Self::OutputBlockLengthMismatch { expected, actual } => write!(
+                f,
+                "output block length mismatch: expected {expected}, got {actual}"
             ),
             Self::ZeroPacketSamples => f.write_str("packet sample count must be non-zero"),
             Self::PacketSamplesNotBlockMultiple {
@@ -359,7 +365,7 @@ mod tests {
 
     fn output_for(block_spec: BlockSpec) -> OutputSpec {
         OutputSpec::new(
-            OutputCodecSpec::PocketSdrIq8,
+            OutputCodecSpec::PocketSdrInt8x2,
             PacketizationSpec::new(block_spec, block_spec.block_samples()).unwrap(),
             TransportSpec::File {
                 path: PathBuf::from("out.iq"),
@@ -593,14 +599,14 @@ mod tests {
     #[test]
     fn runtime_scenario_construction_does_not_open_files_or_sockets() {
         let file_output = OutputSpec::new(
-            OutputCodecSpec::PocketSdrIq8,
+            OutputCodecSpec::PocketSdrInt8x2,
             PacketizationSpec::new(block_spec(), 10).unwrap(),
             TransportSpec::File {
                 path: PathBuf::from("no/such/directory/out.iq"),
             },
         );
         let tcp_output = OutputSpec::new(
-            OutputCodecSpec::PocketSdrIq8,
+            OutputCodecSpec::PocketSdrInt8x2,
             PacketizationSpec::new(block_spec(), 10).unwrap(),
             TransportSpec::Tcp {
                 bind: "127.0.0.1:1".parse().unwrap(),
