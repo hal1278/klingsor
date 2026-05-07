@@ -93,6 +93,11 @@ impl BlockLoopState<ExplicitSignalBlockStateProvider> {
             SignalBlockStateProviderSpec::Explicit(explicit_spec) => {
                 ExplicitSignalBlockStateProvider::new(&topology, explicit_spec)?
             }
+            SignalBlockStateProviderSpec::BroadcastEphemeris(_) => {
+                return Err(EngineError::UnsupportedSignalBlockStateProvider {
+                    provider: "BroadcastEphemeris",
+                });
+            }
         };
 
         Ok(Self::new(scenario.block_spec(), topology, provider))
@@ -105,7 +110,7 @@ mod tests {
     use std::rc::Rc;
 
     use klingsor_domain::{
-        BlockEpoch, BlockSpec, Constellation, GpstDuration, SampleRateHz, SatelliteId,
+        BlockEpoch, BlockSpec, Constellation, GpstDuration, GpstTime, SampleRateHz, SatelliteId,
         SignalBlockState, SignalCode, SignalSpec,
     };
     use klingsor_waveform::WaveformSynthesisError;
@@ -114,9 +119,10 @@ mod tests {
 
     use super::*;
     use crate::{
-        ExplicitInitialStateEntry, ExplicitProviderSpec, ExplicitSignalBlockStateProvider,
-        OutputCodecSpec, OutputSpec, PacketizationSpec, ProviderTopology, RuntimeSignalEntry,
-        RuntimeSignalId, TransportSpec,
+        BroadcastEphemerisProviderSpec, ExplicitInitialStateEntry, ExplicitProviderSpec,
+        ExplicitSignalBlockStateProvider, NavigationDataSpec, NavigationSourceSpec,
+        OutputCodecSpec, OutputSpec, PacketizationSpec, ProviderTopology, ReceiverSpec,
+        RinexNavSourceSpec, RuntimeSignalEntry, RuntimeSignalId, TransportSpec,
     };
 
     fn block_spec() -> BlockSpec {
@@ -143,6 +149,10 @@ mod tests {
 
     fn valid_scenario_duration() -> GpstDuration {
         GpstDuration::from_nanoseconds(8_000_000)
+    }
+
+    fn start_time() -> GpstTime {
+        GpstTime::from_nanoseconds_since_epoch(123_456_789)
     }
 
     fn topology(entries: &[(u32, SignalSpec)]) -> ProviderTopology {
@@ -196,6 +206,7 @@ mod tests {
         states: &[(u32, SignalBlockState)],
     ) -> RuntimeScenario {
         RuntimeScenario::new(
+            start_time(),
             valid_scenario_duration(),
             block_spec(),
             entries
@@ -203,6 +214,7 @@ mod tests {
                 .map(|(id, spec)| RuntimeSignalEntry::new(RuntimeSignalId::new(*id), *spec))
                 .collect(),
             explicit_state_provider_spec(states),
+            NavigationDataSpec::None,
             output_with_file_path("out.iq"),
         )
         .unwrap()
@@ -466,6 +478,7 @@ mod tests {
     #[test]
     fn scenario_assembly_does_not_open_file_paths_or_bind_tcp_sockets() {
         let file_scenario = RuntimeScenario::new(
+            start_time(),
             valid_scenario_duration(),
             block_spec(),
             vec![RuntimeSignalEntry::new(
@@ -473,10 +486,12 @@ mod tests {
                 gps_signal(1),
             )],
             explicit_state_provider_spec(&[(1, state(1.0))]),
+            NavigationDataSpec::None,
             output_with_file_path("no/such/directory/out.iq"),
         )
         .unwrap();
         let tcp_scenario = RuntimeScenario::new(
+            start_time(),
             valid_scenario_duration(),
             block_spec(),
             vec![RuntimeSignalEntry::new(
@@ -484,6 +499,7 @@ mod tests {
                 gps_signal(1),
             )],
             explicit_state_provider_spec(&[(1, state(1.0))]),
+            NavigationDataSpec::None,
             OutputSpec::new(
                 OutputCodecSpec::PocketSdrInt8x2,
                 PacketizationSpec::new(block_spec(), block_spec().block_samples()).unwrap(),
@@ -496,6 +512,35 @@ mod tests {
 
         BlockLoopState::from_runtime_scenario(&file_scenario).unwrap();
         BlockLoopState::from_runtime_scenario(&tcp_scenario).unwrap();
+    }
+
+    #[test]
+    fn scenario_assembly_rejects_broadcast_ephemeris_until_live_provider_is_implemented() {
+        let receiver = ReceiverSpec::from_ecef_meters(1.0, 2.0, 3.0).unwrap();
+        let rinex_nav = RinexNavSourceSpec::new("scenario.nav").unwrap();
+        let scenario = RuntimeScenario::new(
+            start_time(),
+            valid_scenario_duration(),
+            block_spec(),
+            vec![RuntimeSignalEntry::new(
+                RuntimeSignalId::new(1),
+                gps_signal(1),
+            )],
+            SignalBlockStateProviderSpec::BroadcastEphemeris(BroadcastEphemerisProviderSpec::new(
+                receiver,
+                NavigationSourceSpec::RinexNav(rinex_nav.clone()),
+            )),
+            NavigationDataSpec::RinexNav(rinex_nav),
+            output_with_file_path("out.iq"),
+        )
+        .unwrap();
+
+        assert!(matches!(
+            BlockLoopState::from_runtime_scenario(&scenario),
+            Err(EngineError::UnsupportedSignalBlockStateProvider {
+                provider: "BroadcastEphemeris",
+            })
+        ));
     }
 
     #[test]

@@ -67,14 +67,15 @@ mod tests {
     use std::path::PathBuf;
 
     use klingsor_domain::{
-        BlockSpec, Constellation, GpstDuration, SampleRateHz, SatelliteId, SignalBlockState,
-        SignalCode, SignalSpec,
+        BlockSpec, Constellation, GpstDuration, GpstTime, SampleRateHz, SatelliteId,
+        SignalBlockState, SignalCode, SignalSpec,
     };
 
     use super::*;
     use crate::{
-        ExplicitInitialStateEntry, ExplicitProviderSpec, OutputCodecSpec, PacketizationSpec,
-        RuntimeSignalEntry, RuntimeSignalId, SignalBlockStateProviderSpec, TransportSpec,
+        ExplicitInitialStateEntry, ExplicitProviderSpec, NavigationDataSpec, OutputCodecSpec,
+        PacketizationSpec, RuntimeSignalEntry, RuntimeSignalId, SignalBlockStateProviderSpec,
+        TransportSpec,
     };
 
     fn block_spec() -> BlockSpec {
@@ -110,6 +111,7 @@ mod tests {
 
     fn runtime_scenario(output: OutputSpec) -> RuntimeScenario {
         RuntimeScenario::new(
+            GpstTime::from_nanoseconds_since_epoch(123_456_789),
             GpstDuration::from_nanoseconds(8_000_000),
             block_spec(),
             vec![RuntimeSignalEntry::new(
@@ -117,6 +119,7 @@ mod tests {
                 gps_signal(1),
             )],
             explicit_state_provider_spec(),
+            NavigationDataSpec::None,
             output,
         )
         .unwrap()

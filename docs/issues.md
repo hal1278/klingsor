@@ -7,10 +7,6 @@
 
 - L5I, E5aI など, I/Q で別の wave を生成する signal code を同一 sample representation として扱うか.
 
-- `PocketSdrIq8` naming cleanup.
-  PocketSDR IQ interleaved signed-byte file format is `INT8X2`.
-  Rename the first compatibility profile to `PocketSdrInt8x2` before implementing the encoder.
-
 - PocketSDR `.tag` compatibility validation.
   Validate accepted key set, one-channel field lists, `BITS` semantics, and `TIME` time-system semantics against PocketSDR.
 

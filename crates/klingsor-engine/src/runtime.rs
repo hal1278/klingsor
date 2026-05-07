@@ -1,7 +1,8 @@
 use core::fmt;
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
-use klingsor_domain::{BlockEpochError, BlockSpec, GpstDuration, SignalSpec};
+use klingsor_domain::{BlockEpochError, BlockSpec, GpstDuration, GpstTime, SignalSpec};
 use klingsor_waveform::WaveformSynthesisError;
 
 use crate::output::OutputSpec;
@@ -64,10 +65,12 @@ pub fn validate_runtime_signal_inventory(
 /// Engine-facing declarative runtime scenario.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RuntimeScenario {
+    start_time: GpstTime,
     duration: GpstDuration,
     block_spec: BlockSpec,
     signals: Vec<RuntimeSignalEntry>,
     state_provider: SignalBlockStateProviderSpec,
+    navigation_data: NavigationDataSpec,
     output: OutputSpec,
     run_block_count: u64,
 }
@@ -75,23 +78,33 @@ pub struct RuntimeScenario {
 impl RuntimeScenario {
     /// Creates a runtime scenario and validates run-level invariants.
     pub fn new(
+        start_time: GpstTime,
         duration: GpstDuration,
         block_spec: BlockSpec,
         signals: Vec<RuntimeSignalEntry>,
         state_provider: SignalBlockStateProviderSpec,
+        navigation_data: NavigationDataSpec,
         output: OutputSpec,
     ) -> Result<Self, EngineError> {
         validate_runtime_signal_inventory(&signals)?;
         let run_block_count = validate_run_duration(duration, block_spec)?;
 
         Ok(Self {
+            start_time,
             duration,
             block_spec,
             signals,
             state_provider,
+            navigation_data,
             output,
             run_block_count,
         })
+    }
+
+    /// Returns the scenario start time.
+    #[must_use]
+    pub const fn start_time(&self) -> GpstTime {
+        self.start_time
     }
 
     /// Returns the validated run duration.
@@ -118,6 +131,12 @@ impl RuntimeScenario {
         &self.state_provider
     }
 
+    /// Returns the declarative navigation-data specification.
+    #[must_use]
+    pub const fn navigation_data(&self) -> &NavigationDataSpec {
+        &self.navigation_data
+    }
+
     /// Returns the declarative output specification.
     #[must_use]
     pub const fn output(&self) -> &OutputSpec {
@@ -129,6 +148,101 @@ impl RuntimeScenario {
     pub const fn run_block_count(&self) -> u64 {
         self.run_block_count
     }
+}
+
+/// Fixed receiver specification in ECEF meters.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ReceiverSpec {
+    ecef_x_m: f64,
+    ecef_y_m: f64,
+    ecef_z_m: f64,
+}
+
+impl ReceiverSpec {
+    /// Creates a fixed ECEF receiver specification and validates finite values.
+    pub fn from_ecef_meters(
+        ecef_x_m: f64,
+        ecef_y_m: f64,
+        ecef_z_m: f64,
+    ) -> Result<Self, EngineError> {
+        validate_finite_receiver_coordinate("ecef_x_m", ecef_x_m)?;
+        validate_finite_receiver_coordinate("ecef_y_m", ecef_y_m)?;
+        validate_finite_receiver_coordinate("ecef_z_m", ecef_z_m)?;
+
+        Ok(Self {
+            ecef_x_m,
+            ecef_y_m,
+            ecef_z_m,
+        })
+    }
+
+    /// Returns the ECEF X coordinate in meters.
+    #[must_use]
+    pub const fn ecef_x_m(self) -> f64 {
+        self.ecef_x_m
+    }
+
+    /// Returns the ECEF Y coordinate in meters.
+    #[must_use]
+    pub const fn ecef_y_m(self) -> f64 {
+        self.ecef_y_m
+    }
+
+    /// Returns the ECEF Z coordinate in meters.
+    #[must_use]
+    pub const fn ecef_z_m(self) -> f64 {
+        self.ecef_z_m
+    }
+}
+
+fn validate_finite_receiver_coordinate(
+    component: &'static str,
+    value: f64,
+) -> Result<(), EngineError> {
+    if !value.is_finite() {
+        return Err(EngineError::NonFiniteReceiverCoordinate { component, value });
+    }
+
+    Ok(())
+}
+
+/// Declarative RINEX Navigation source specification.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RinexNavSourceSpec {
+    path: PathBuf,
+}
+
+impl RinexNavSourceSpec {
+    /// Creates a RINEX Navigation source specification.
+    pub fn new(path: impl Into<PathBuf>) -> Result<Self, EngineError> {
+        let path = path.into();
+        if path.as_os_str().is_empty() {
+            return Err(EngineError::EmptyRinexNavPath);
+        }
+
+        Ok(Self { path })
+    }
+
+    /// Returns the configured RINEX Navigation path.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+/// Declarative navigation source specification.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum NavigationSourceSpec {
+    RinexNav(RinexNavSourceSpec),
+}
+
+/// Declarative navigation-data specification for signal synthesis.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum NavigationDataSpec {
+    /// No navigation-data bit source is configured.
+    None,
+    /// Navigation data is sourced from a RINEX Navigation file.
+    RinexNav(RinexNavSourceSpec),
 }
 
 fn validate_run_duration(
@@ -223,6 +337,12 @@ pub enum EngineError {
         sample_count: u64,
         block_samples: usize,
     },
+    /// Receiver coordinate value must be finite.
+    NonFiniteReceiverCoordinate { component: &'static str, value: f64 },
+    /// RINEX Navigation source path must not be empty.
+    EmptyRinexNavPath,
+    /// Provider family is declarative but has no live implementation yet.
+    UnsupportedSignalBlockStateProvider { provider: &'static str },
     /// Block epoch construction failed.
     BlockEpoch { source: BlockEpochError },
     /// Waveform synthesis failed.
@@ -295,6 +415,14 @@ impl fmt::Display for EngineError {
                 f,
                 "run duration sample count must be a multiple of block samples: sample_count={sample_count}, block_samples={block_samples}"
             ),
+            Self::NonFiniteReceiverCoordinate { component, value } => write!(
+                f,
+                "receiver coordinate must be finite: component={component}, value={value}"
+            ),
+            Self::EmptyRinexNavPath => f.write_str("RINEX Navigation source path must not be empty"),
+            Self::UnsupportedSignalBlockStateProvider { provider } => {
+                write!(f, "unsupported signal block state provider: {provider}")
+            }
             Self::BlockEpoch { source } => {
                 write!(f, "block epoch construction failed: {source}")
             }
@@ -341,6 +469,10 @@ mod tests {
         BlockSpec::new(SampleRateHz::new(1_000).unwrap(), 10).unwrap()
     }
 
+    fn start_time() -> GpstTime {
+        GpstTime::from_nanoseconds_since_epoch(123_456_789)
+    }
+
     fn duration_for_samples(samples: i128) -> GpstDuration {
         GpstDuration::from_nanoseconds(samples * 1_000_000)
     }
@@ -363,6 +495,10 @@ mod tests {
         ]))
     }
 
+    fn navigation_data() -> NavigationDataSpec {
+        NavigationDataSpec::None
+    }
+
     fn output_for(block_spec: BlockSpec) -> OutputSpec {
         OutputSpec::new(
             OutputCodecSpec::PocketSdrInt8x2,
@@ -376,26 +512,93 @@ mod tests {
     #[test]
     fn runtime_scenario_preserves_declarative_values() {
         let duration = duration_for_samples(20);
+        let start_time = start_time();
         let block_spec = block_spec();
         let signals = signals();
         let state_provider = state_provider();
+        let navigation_data = navigation_data();
         let output = output_for(block_spec);
 
         let scenario = RuntimeScenario::new(
+            start_time,
             duration,
             block_spec,
             signals.clone(),
             state_provider.clone(),
+            navigation_data.clone(),
             output.clone(),
         )
         .unwrap();
 
+        assert_eq!(scenario.start_time(), start_time);
         assert_eq!(scenario.duration(), duration);
         assert_eq!(scenario.block_spec(), block_spec);
         assert_eq!(scenario.signals(), signals);
         assert_eq!(scenario.state_provider(), &state_provider);
+        assert_eq!(scenario.navigation_data(), &navigation_data);
         assert_eq!(scenario.output(), &output);
         assert_eq!(scenario.run_block_count(), 2);
+    }
+
+    #[test]
+    fn runtime_scenario_preserves_navigation_data_spec() {
+        let navigation_data =
+            NavigationDataSpec::RinexNav(RinexNavSourceSpec::new("scenario.nav").unwrap());
+
+        let scenario = RuntimeScenario::new(
+            start_time(),
+            duration_for_samples(10),
+            block_spec(),
+            signals(),
+            state_provider(),
+            navigation_data.clone(),
+            output_for(block_spec()),
+        )
+        .unwrap();
+
+        assert_eq!(scenario.navigation_data(), &navigation_data);
+    }
+
+    #[test]
+    fn fixed_receiver_coordinate_accepts_finite_ecef_coordinates() {
+        let receiver = ReceiverSpec::from_ecef_meters(1.0, -2.0, 3.5).unwrap();
+
+        assert_eq!(receiver.ecef_x_m(), 1.0);
+        assert_eq!(receiver.ecef_y_m(), -2.0);
+        assert_eq!(receiver.ecef_z_m(), 3.5);
+    }
+
+    #[test]
+    fn fixed_receiver_coordinate_rejects_non_finite_coordinate_values() {
+        assert!(matches!(
+            ReceiverSpec::from_ecef_meters(1.0, f64::NAN, 3.0),
+            Err(EngineError::NonFiniteReceiverCoordinate {
+                component: "ecef_y_m",
+                value,
+            }) if value.is_nan()
+        ));
+        assert_eq!(
+            ReceiverSpec::from_ecef_meters(f64::INFINITY, 2.0, 3.0),
+            Err(EngineError::NonFiniteReceiverCoordinate {
+                component: "ecef_x_m",
+                value: f64::INFINITY,
+            })
+        );
+    }
+
+    #[test]
+    fn rinex_nav_source_spec_preserves_configured_path() {
+        let source = RinexNavSourceSpec::new("scenario.nav").unwrap();
+
+        assert_eq!(source.path(), Path::new("scenario.nav"));
+    }
+
+    #[test]
+    fn empty_rinex_nav_path_is_rejected() {
+        assert_eq!(
+            RinexNavSourceSpec::new(""),
+            Err(EngineError::EmptyRinexNavPath)
+        );
     }
 
     #[test]
@@ -432,6 +635,7 @@ mod tests {
     #[test]
     fn runtime_scenario_rejects_duplicate_runtime_signal_ids() {
         let result = RuntimeScenario::new(
+            start_time(),
             duration_for_samples(10),
             block_spec(),
             vec![
@@ -439,6 +643,7 @@ mod tests {
                 RuntimeSignalEntry::new(RuntimeSignalId::new(7), signal(2)),
             ],
             state_provider(),
+            navigation_data(),
             output_for(block_spec()),
         );
 
@@ -454,6 +659,7 @@ mod tests {
     fn runtime_scenario_rejects_duplicate_signal_specs() {
         let duplicate_spec = signal(1);
         let result = RuntimeScenario::new(
+            start_time(),
             duration_for_samples(10),
             block_spec(),
             vec![
@@ -461,6 +667,7 @@ mod tests {
                 RuntimeSignalEntry::new(RuntimeSignalId::new(2), duplicate_spec),
             ],
             state_provider(),
+            navigation_data(),
             output_for(block_spec()),
         );
 
@@ -477,10 +684,12 @@ mod tests {
         let block_spec = BlockSpec::new(SampleRateHz::new(4).unwrap(), 1).unwrap();
         let duration = GpstDuration::from_nanoseconds(125_000_000);
         let result = RuntimeScenario::new(
+            start_time(),
             duration,
             block_spec,
             signals(),
             state_provider(),
+            navigation_data(),
             output_for(block_spec),
         );
 
@@ -497,10 +706,12 @@ mod tests {
     fn non_positive_duration_is_rejected() {
         let duration = GpstDuration::from_nanoseconds(0);
         let result = RuntimeScenario::new(
+            start_time(),
             duration,
             block_spec(),
             signals(),
             state_provider(),
+            navigation_data(),
             output_for(block_spec()),
         );
 
@@ -515,10 +726,12 @@ mod tests {
         let duration =
             GpstDuration::from_nanoseconds((i128::from(u64::MAX) + 1) * NANOS_PER_SECOND);
         let result = RuntimeScenario::new(
+            start_time(),
             duration,
             block_spec(),
             signals(),
             state_provider(),
+            navigation_data(),
             output_for(block_spec()),
         );
 
@@ -534,10 +747,12 @@ mod tests {
     #[test]
     fn duration_not_spanning_integer_number_of_blocks_is_rejected() {
         let result = RuntimeScenario::new(
+            start_time(),
             duration_for_samples(15),
             block_spec(),
             signals(),
             state_provider(),
+            navigation_data(),
             output_for(block_spec()),
         );
 
@@ -553,10 +768,12 @@ mod tests {
     #[test]
     fn duration_spanning_exactly_one_block_is_accepted() {
         let scenario = RuntimeScenario::new(
+            start_time(),
             duration_for_samples(10),
             block_spec(),
             signals(),
             state_provider(),
+            navigation_data(),
             output_for(block_spec()),
         )
         .unwrap();
@@ -568,10 +785,12 @@ mod tests {
     #[test]
     fn duration_spanning_multiple_blocks_is_accepted() {
         let scenario = RuntimeScenario::new(
+            start_time(),
             duration_for_samples(30),
             block_spec(),
             signals(),
             state_provider(),
+            navigation_data(),
             output_for(block_spec()),
         )
         .unwrap();
@@ -586,10 +805,12 @@ mod tests {
             SignalBlockStateProviderSpec::Explicit(ExplicitProviderSpec::new(Vec::new()));
 
         let scenario = RuntimeScenario::new(
+            start_time(),
             duration_for_samples(10),
             block_spec(),
             signals(),
             provider_with_missing_state,
+            navigation_data(),
             output_for(block_spec()),
         );
 
@@ -614,18 +835,22 @@ mod tests {
         );
 
         RuntimeScenario::new(
+            start_time(),
             duration_for_samples(10),
             block_spec(),
             signals(),
             state_provider(),
+            navigation_data(),
             file_output,
         )
         .unwrap();
         RuntimeScenario::new(
+            start_time(),
             duration_for_samples(10),
             block_spec(),
             signals(),
             state_provider(),
+            navigation_data(),
             tcp_output,
         )
         .unwrap();

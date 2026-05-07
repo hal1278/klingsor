@@ -16,11 +16,11 @@ pub use output::{
 };
 pub use run::BlockLoopState;
 pub use runtime::{
-    validate_runtime_signal_inventory, EngineError, RuntimeScenario, RuntimeSignalEntry,
-    RuntimeSignalId,
+    validate_runtime_signal_inventory, EngineError, NavigationDataSpec, NavigationSourceSpec,
+    ReceiverSpec, RinexNavSourceSpec, RuntimeScenario, RuntimeSignalEntry, RuntimeSignalId,
 };
 pub use state_provider::{
-    ExplicitInitialStateEntry, ExplicitProviderSpec, ExplicitSignalBlockStateProvider,
-    SignalBlockStateProvider, SignalBlockStateProviderSpec,
+    BroadcastEphemerisProviderSpec, ExplicitInitialStateEntry, ExplicitProviderSpec,
+    ExplicitSignalBlockStateProvider, SignalBlockStateProvider, SignalBlockStateProviderSpec,
 };
 pub use topology::{ProviderSignalEntry, ProviderTopology};
