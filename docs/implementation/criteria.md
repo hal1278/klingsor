@@ -25,10 +25,13 @@ implementation は次を満たす.
 14. sample type 可変性を public API 全体へ伝播させない.
 15. `BlockSpec.sample_rate_hz` が整数 Hz かつ non-zero であることを validation する.
 16. `PacketizationSpec.packet_samples` が `BlockSpec.block_samples` の正の整数倍であることを validation する.
-17. `PocketSdrIq8` codec が output codec として使える.
-18. AWGN deterministic contract が `BlockSpec` と `PacketizationSpec` の違いに不変である.
-19. observe が block-level event または snapshot boundary である.
-20. per-sample callback, dynamic plugin mechanism, general event queue を current scope に導入しない.
+17. `BroadcastEphemeris` provider が scenario start time, fixed receiver coordinate, and RINEX Navigation source から `SignalBlockState` を供給できる.
+18. GPS/QZSS L1 C/A LNAV data bit simulation が generic `SignalBlockState` に data bit を追加せずに動く.
+19. `PocketSdrInt8x2` codec が output codec として使える.
+20. PocketSDR `.tag` sidecar を file output artifact として生成できる.
+21. AWGN deterministic contract が `BlockSpec` と `PacketizationSpec` の違いに不変である.
+22. observe が block-level event または snapshot boundary である.
+23. per-sample callback, dynamic plugin mechanism, general event queue を current scope に導入しない.
 
 ## `klingsor-domain` Tests
 
@@ -46,6 +49,7 @@ minimum tests は次である.
 minimum tests は次である.
 
 - L1 C/A code generation が deterministic である.
+- L1 C/A LNAV data bit transition が block 内で扱える.
 - GPS L1 C/A synthesis が `SignalSpec + SignalBlockState` から成功する.
 - QZSS L1 C/A synthesis が `SignalSpec + SignalBlockState` から成功する.
 - `WaveformSynthesizer::synthesize_block` が不正な output buffer length を拒否する.
@@ -63,6 +67,8 @@ minimum tests は次である.
 - explicit initial state duplicate entry が validation error になる.
 - provider output buffer length mismatch が error になる.
 - engine block loop が `SignalSpec` と `SignalBlockState` で `WaveformSynthesizer` を呼ぶ.
+- `BroadcastEphemeris` provider が missing RINEX Navigation record を拒否する.
+- `BroadcastEphemeris` provider が supported signal に対して finite `SignalBlockState` を供給する.
 - AWGN off path が deterministic である.
 - AWGN on path が同じ seed に対して deterministic である.
 - AWGN noise value が block boundary と packet boundary の変更に対して不変である.
@@ -73,7 +79,7 @@ minimum tests は次である.
 
 minimum tests は次である.
 
-- minimum config example の parse が成功する.
+- minimum broadcast-ephemeris config example の parse が成功する.
 - valid config に対して `validate` が成功する.
 - duplicate `SignalSpec` に対して `validate` が失敗する.
 - missing explicit initial state に対して `validate` が失敗する.
@@ -88,9 +94,9 @@ minimum tests は次である.
 
 minimum end-to-end cases は次である.
 
-- GPS G01 L1 C/A, explicit fixed state, no AWGN, file output.
-- GPS G01 L1 C/A, explicit fixed state, AWGN, file output.
-- QZSS J01 L1 C/A, explicit fixed state, no AWGN, file output.
+- GPS G01 L1 C/A, fixed receiver, RINEX Nav LNAV, no AWGN, PocketSDR file output.
+- QZSS J01 L1 C/A, fixed receiver, RINEX Nav LNAV, no AWGN, PocketSDR file output.
+- GPS G01 L1 C/A, fixed receiver, RINEX Nav LNAV, AWGN, PocketSDR file output.
 - packet size equal to one block.
 - packet size equal to multiple blocks.
 
@@ -100,6 +106,8 @@ documentation completion criteria は次である.
 
 - `docs/architecture/` が architecture concept を定義している.
 - `docs/implementation/` が architecture concept を再定義せずに適用している.
-- config example が `Explicit` provider naming を使っている.
+- config example が `BroadcastEphemeris` provider naming を使っている for measurement-capable first target.
+- explicit-provider examples, if present, are marked as synthetic waveform tests, not positioning scenarios.
 - implementation docs が deprecated architecture name を使っていない.
+- `PocketSdrIq8` is not used as the first output codec name after rename.
 - unresolved intrinsic issue が `../issues.md` に記録されている.

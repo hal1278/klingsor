@@ -76,9 +76,24 @@ workspace member は `klingsor-domain`, `klingsor-waveform`, `klingsor-engine`, 
 - `ExplicitProviderSpec` と `ProviderTopology` から `ExplicitSignalBlockStateProvider` を構築できる.
 - provider output の dense order が `ProviderTopology.signals` の order と一致する.
 - `WaveformSynthesizer` が engine run ごとに生成され, run 中に再利用される.
-- file transport と `PocketSdrIq8` codec で minimum scenario を direct runtime execution できる.
+- output runner boundary が `BlockLoopState` と codec/packetization/transport を分離する.
+- scenario start time, fixed receiver coordinate, and RINEX Navigation source から `BroadcastEphemeris` provider を構築できる.
+- GPS/QZSS L1 C/A LNAV data bit simulation ができる.
+- file transport と `PocketSdrInt8x2` codec で no-AWGN minimum scenario を direct runtime execution できる.
+- PocketSDR `.tag` sidecar を file output artifact として生成できる.
 - AWGN を使う場合, deterministic contract を満たす.
 - observe は block-level event または snapshot のみを出す.
+
+### Step 4 decision order
+
+output-backed runtime execution に入る前の decision order は次とする.
+
+1. output runner boundary を確定する.
+2. `PocketSdrIq8` ではなく PocketSDR `INT8X2` compatibility profile を first target として確定する.
+3. scenario start time, receiver coordinate, RINEX Navigation source, and LNAV data bit simulation を current scope に入れる.
+4. `BroadcastEphemeris` provider と L1 C/A code-specific synthesis input を file output より前に実装する.
+5. no-AWGN 1CH PocketSDR file output を最初の output-backed scenario とする.
+6. AWGN, observe, realtime stream, and RF TX は first PocketSDR file compatibility validation の後に扱う.
 
 ## Step 5: `klingsor-cli`
 
@@ -104,12 +119,15 @@ crate-level tests と end-to-end tests を整える.
 
 minimum end-to-end scenario は次を含む.
 
-- GPS G01 L1 C/A
-- explicit fixed `SignalBlockState`
+- scenario start time
+- fixed receiver coordinate
+- RINEX Navigation source containing GPS/QZSS LNAV records
+- GPS or QZSS L1 C/A
+- LNAV data bit simulation
 - no noise
-- optional AWGN
 - file output
-- `PocketSdrIq8`
+- PocketSDR `.bin + .tag`
+- `PocketSdrInt8x2`
 
 ## Step 7: Documentation And Examples
 

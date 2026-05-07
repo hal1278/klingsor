@@ -12,11 +12,22 @@ root config type は `FileConfig` とする.
 minimum config shape は次である.
 
 ```yaml
-duration: 10ms
+start_time: 2026-01-01T00:00:00 GPST
+duration: 90s
 sample_rate: 4092000
 
 block:
   samples: 1023
+
+receiver:
+  frame: ecef
+  position_m: [0.0, 0.0, 0.0]
+  clock_bias_s: 0.0
+  clock_drift_s_per_s: 0.0
+
+navigation:
+  rinex_nav: scenario.nav
+  messages: [lnav]
 
 signals:
   - constellation: gps
@@ -24,19 +35,10 @@ signals:
     code: l1ca
 
 state_provider:
-  kind: explicit
-  explicit:
-    states:
-      - constellation: gps
-        satellite: 1
-        code: l1ca
-        doppler_hz: 500.0
-        code_phase_chips: 0.0
-        carrier_phase_cycles: 0.0
-        amplitude: 1.0
+  kind: broadcast_ephemeris
 
 output:
-  codec: pocketsdr_iq8
+  codec: pocketsdr_int8x2
   packet_samples: 4092
   transport:
     kind: file
@@ -49,7 +51,7 @@ effects:
 
 `signals` と `state_provider` は分離する.
 `signals` は static signal identity を表す.
-`state_provider` は provider family と初期条件を表す.
+`state_provider` は provider family と初期条件または navigation-derived state source を表す.
 
 ## Config Types
 
@@ -58,9 +60,12 @@ effects:
 - `FileConfig`
 - `SignalConfig`
 - `BlockConfig`
+- `ReceiverConfig`
+- `NavigationConfig`
 - `SignalBlockStateProviderConfig`
 - `ExplicitProviderConfig`
 - `ExplicitInitialStateConfig`
+- `BroadcastEphemerisProviderConfig`
 - `OutputConfig`
 - `TransportConfig`
 - `EffectsConfig`
@@ -74,14 +79,19 @@ config field mapping は次である.
 
 | config field | runtime target |
 | --- | --- |
+| `start_time` | `RuntimeScenario.start_time` |
 | `duration` | `RuntimeScenario.duration` |
 | `sample_rate` | `BlockSpec.sample_rate_hz` |
 | `block.samples` | `BlockSpec.block_samples` |
+| `receiver` | `ReceiverSpec` |
+| `navigation.rinex_nav` | `NavigationSourceSpec::RinexNav` |
+| `navigation.messages` | navigation message filter |
 | `signals[*]` | `RuntimeSignalEntry.spec` |
 | normalized signal order | `RuntimeScenario.signals` order |
 | generated id | `RuntimeSignalEntry.id` |
 | `state_provider.kind: explicit` | `SignalBlockStateProviderSpec::Explicit` |
 | `state_provider.explicit.states[*]` | `ExplicitInitialStateEntry` |
+| `state_provider.kind: broadcast_ephemeris` | `SignalBlockStateProviderSpec::BroadcastEphemeris` |
 | `output.codec` | `OutputCodecSpec` |
 | `output.packet_samples` | `PacketizationSpec.packet_samples` |
 | `output.transport` | `TransportSpec` |
@@ -111,7 +121,7 @@ assignment order は deterministic でなければならない.
 
 ## Explicit Provider Normalization
 
-`state_provider.kind` は current scope では `explicit` を受け付ける.
+`state_provider.kind` は current scope では `explicit` と `broadcast_ephemeris` を受け付ける.
 
 `state_provider.explicit.states` は signal identity によって `signals` と照合する.
 normalize 後の結果は `ExplicitProviderSpec` である.
@@ -127,6 +137,23 @@ validation rules は次である.
 `ExplicitInitialStateEntry.id` は normalized `RuntimeSignalId` を使う.
 explicit initial state は `RuntimeSignalEntry` や `ProviderTopology` へ copy しない.
 
+## Broadcast Ephemeris Provider Normalization
+
+`state_provider.kind: broadcast_ephemeris` は `BroadcastEphemerisProviderSpec` へ対応する.
+
+validation rules は次である.
+
+- `start_time` は supported time representation から GPST へ normalize できなければならない.
+- `receiver` は supported coordinate frame から `ReceiverSpec` へ normalize できなければならない.
+- `navigation.rinex_nav` は readable file path として validate する.
+- accepted navigation message type は first target では `lnav` だけである.
+- configured signal は GPS/QZSS L1 C/A でなければならない.
+- missing RINEX Navigation record は validation error とする.
+- non-finite broadcast navigation value は validation error とする.
+
+first implementation may reject moving receivers, non-zero receiver clock drift, unsupported RINEX versions, unsupported navigation message types, unhealthy satellites, and constellations other than GPS/QZSS.
+rejection must be explicit.
+
 ## Block And Duration Validation
 
 `sample_rate` は integer Hz へ normalize でき, non-zero でなければならない.
@@ -140,7 +167,10 @@ config は 1 run 内の block size change を表現しない.
 
 ## Output Validation
 
-`output.codec: pocketsdr_iq8` は `OutputCodecSpec::PocketSdrIq8` へ対応する.
+`output.codec: pocketsdr_int8x2` は `OutputCodecSpec::PocketSdrInt8x2` へ対応する.
+
+`output.codec: pocketsdr_iq8` は accepted compatibility alias として扱わない.
+既存名が残っている場合は implementation 前に rename する.
 
 `output.packet_samples` は `BlockSpec.block_samples` の正の整数倍でなければならない.
 違反は validation error とする.

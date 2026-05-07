@@ -82,16 +82,20 @@ dense index は hot path 上の buffer, dense vector, state array の位置で�
 
 ```rust
 pub struct RuntimeScenario {
+    pub start_time: GpstTime,
     pub duration: GpstDuration,
     pub block_spec: BlockSpec,
     pub signals: Vec<RuntimeSignalEntry>,
     pub state_provider: SignalBlockStateProviderSpec,
+    pub navigation_data: NavigationDataSpec,
     pub output: OutputSpec,
 }
 ```
 
+`RuntimeScenario.start_time` は scenario start time を表す.
 `RuntimeScenario.duration` は run duration を表す.
 duration validation は `BlockSpec` と同じ discrete sample grid を基準に行う.
+block time は `start_time`, `BlockSpec`, and `BlockEpoch.first_sample_index` から導出する.
 
 `RuntimeScenario.signals` は `RuntimeSignalId` 採番済みの runtime signal inventory である.
 その順序は deterministic order として確定する.
@@ -99,6 +103,10 @@ duration validation は `BlockSpec` と同じ discrete sample grid を基準に�
 `RuntimeScenario.state_provider` は live provider 実体ではない.
 どの `SignalBlockStateProvider` をどう構築するかを表す declarative specification である.
 live provider は run 開始時に `ProviderTopology` と provider-family-specific spec から構築する.
+
+`RuntimeScenario.navigation_data` は waveform-specific navigation data bit generation に使う declarative specification である.
+first target は GPS/QZSS L1 C/A LNAV data bit simulation である.
+RINEX Navigation file から normalized broadcast navigation records を構築し, LNAV word and parity generation に使う.
 
 user-facing config model と `RuntimeScenario` は型として分離する.
 shorthand, default, human-facing representation は validation / normalization 後に runtime model へ変換する.
@@ -121,14 +129,16 @@ block ごとの data flow は次の順序を持つ.
 
 1. engine が `BlockEpoch` を進める.
 2. `SignalBlockStateProvider` が block の `SignalBlockState` を供給する.
-3. engine が `RuntimeSignalEntry.spec` と対応する `SignalBlockState` を `WaveformSynthesizer` に渡す.
-4. `WaveformSynthesizer` が signal ごとの IQ block を生成する.
-5. engine が複数 signal を composite IQ block へ合成する.
-6. engine が effects を適用する.
-7. output model が codec, packetization, transport の順に外部出力へ渡す.
-8. observe boundary が block-level event または snapshot を発行する.
+3. engine が block time and signal identity に対応する code-specific synthesis input を解決する.
+4. engine が `RuntimeSignalEntry.spec`, 対応する `SignalBlockState`, and code-specific synthesis input を `WaveformSynthesizer` に渡す.
+5. `WaveformSynthesizer` が signal ごとの IQ block を生成する.
+6. engine が複数 signal を composite IQ block へ合成する.
+7. engine が effects を適用する.
+8. output model が codec, packetization, transport の順に外部出力へ渡す.
+9. observe boundary が block-level event または snapshot を発行する.
 
 engine は signal code ごとの waveform algorithm detail を知らない.
+engine は LNAV bit layout を direct block-loop logic として実装しない.
 engine は config file を hot path で解釈しない.
 
 ## Effects Placement
@@ -140,7 +150,8 @@ current scope で扱う effects は次である.
 - `gain`
 - `awgn`
 
-propagation, multipath, atmospheric delay, frontend non-idealities は current scope 外である.
+multipath, atmospheric delay, frontend non-idealities は current scope 外である.
+Broadcast-ephemeris-derived geometric range and range rate for a fixed receiver are current scope.
 
 AWGN の deterministic contract は absolute sample index を基準にする.
 同一 signal timeline, seed, effect parameter に対して, block boundary や packet boundary が変わっても, 同じ absolute sample index の noise value は同一でなければならない.

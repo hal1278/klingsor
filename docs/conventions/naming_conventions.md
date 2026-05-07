@@ -455,12 +455,13 @@ general format と compatibility profile を混同しない.
 - clipping / saturation
 - packet boundary
 
-`PocketSdrIq8` は, PocketSDR compatibility profile を意味する名前としては使用可能である.
-ただし, general IQ8 format 名としては使わない.
+`PocketSdrInt8x2` は, PocketSDR `INT8X2` compatibility profile を意味する名前として使用する.
+`PocketSdrIq8` は first PocketSDR codec profile 名として使わない.
+PocketSDR `INT8X2` を general IQ8 format 名として扱わない.
 
 より general な codec 名を導入する場合は, `SignedInterleavedIq8` のように contract が読める名前を使う.
 
-`PocketSdrIq8` を compatibility profile として維持するか, general codec 名と分けるかは未確定事項として `issues.md` で扱う.
+PocketSDR compatibility profile と general codec 名の分離は確定事項である.
 
 ## Ambiguity rules
 
@@ -517,6 +518,7 @@ ExplicitProviderSignalInitialBlockStateEntry
 - runtime signal inventory の要素は `RuntimeSignalEntry` とする.
 - signal block state を供給する live object は `SignalBlockStateProvider` とする.
 - explicit input に基づく signal block state provider は `ExplicitSignalBlockStateProvider` とする.
+- first PocketSDR codec profile は `PocketSdrInt8x2` とする.
 - `SignalCode::L1CA` のように, `SignalCode` enum variant は GNSS 仕様表記を優先する.
 - 通常の acronym / initialism は Rust style に従い, `Iq8`, `Tcp`, `Gnss` のように扱う.
 
@@ -524,8 +526,7 @@ ExplicitProviderSignalInitialBlockStateEntry
 
 以下は未確定である.
 
-- `PocketSdrIq8` を compatibility profile として維持するか, general codec 名と分けるか.
 - `SatelliteId` の意味論.
-- `Iq8`, `PocketSdrIq8`, `SignedInterleavedIq8` など codec/profile 名の最終整理.
+- future general codec/profile naming beyond `PocketSdrInt8x2`.
 
 未確定事項の詳細議論は `issues.md` で扱う. この文書では, 命名規則に影響する未確定事項として列挙する.

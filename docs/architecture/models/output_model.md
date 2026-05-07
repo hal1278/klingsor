@@ -24,7 +24,7 @@ file output と TCP output は transport の違いであり, codec contract と�
 
 ```rust
 pub enum OutputCodecSpec {
-    PocketSdrIq8,
+    PocketSdrInt8x2,
 }
 
 pub struct PacketizationSpec {
@@ -48,10 +48,12 @@ pub struct OutputSpec {
 
 ## Codec Contract
 
-current scope の official output codec contract の一つとして `OutputCodecSpec::PocketSdrIq8` を定義する.
+current scope の first official output codec contract として `OutputCodecSpec::PocketSdrInt8x2` を定義する.
 
-`PocketSdrIq8` は PocketSDR compatibility profile を表す.
+`PocketSdrInt8x2` は PocketSDR `INT8X2` compatibility profile を表す.
+PocketSDR `INT8` I-only format とは分離する.
 general IQ8 format の名前として扱わない.
+既存の `PocketSdrIq8` name は実装前に rename する.
 
 codec contract は少なくとも次を固定する.
 
@@ -61,10 +63,54 @@ codec contract は少なくとも次を固定する.
 - I/Q sign convention
 - scaling
 - clipping / saturation
+- effective quantization bits
 - packet boundary との関係
+- PocketSDR `.tag` sidecar との関係
 
 `Complex32` は current scope の internal IQ representation である.
 codec は internal sample representation を external byte representation へ変換する boundary である.
+
+## PocketSdrInt8x2 Contract
+
+`PocketSdrInt8x2` は 1 complex sample を 2 signed bytes として表す.
+
+- byte order は sample-major interleaved `[I, Q]` とする.
+- `I` は signed int8 である.
+- `Q` は signed int8 である.
+- PocketSDR reader が IQ stream を `I - jQ` として解釈することに合わせる.
+- internal `Complex32 { re, im }` と PocketSDR reader-side complex value を一致させる場合, encoder は `Q = quantize(-im)` を出力する.
+- finite でない input sample は codec error とする.
+- scaling, clipping, and effective quantization bits は codec contract の一部である.
+- packetization と transport は sample value を変更しない.
+
+first compatibility profile は 1 RF channel, IQ sampling, no AWGN, file output とする.
+multi-RF-channel output は first file compatibility validation の後に扱う.
+
+## PocketSDR File Sidecar
+
+PocketSDR `.tag` file は codec ではない.
+`.tag` は file transport に付随する sidecar metadata artifact である.
+
+PocketSDR sidecar は少なくとも次を表す.
+
+- `PROG`
+- `TIME`
+- `FMT`
+- `F_S`
+- `F_LO`
+- `IQ`
+- `BITS`
+
+first target の default values は次とする.
+
+- `FMT = INT8X2`
+- `IQ = 2`
+- `F_S` は `BlockSpec.sample_rate_hz` から出力する.
+- `F_LO` は generated complex IF samples と整合する output RF channel profile から出力する.
+- `BITS` は encoder effective quantization bits と一致させる.
+
+`.tag` generation は `.bin` byte stream generation を変更してはならない.
+`.tag` write failure は file output artifact failure として扱う.
 
 ## Packetization
 
@@ -87,6 +133,9 @@ current scope では少なくとも次を表現する.
 
 transport は codec contract を変更しない.
 同一 codec は複数 transport で共有できる.
+
+file transport may produce sidecar artifacts such as PocketSDR `.tag` when the selected output profile requires them.
+sidecar generation belongs to file output artifact assembly, not to waveform synthesis.
 
 ## Boundary Rules
 

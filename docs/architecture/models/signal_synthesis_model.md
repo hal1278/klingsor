@@ -10,7 +10,7 @@ signal synthesis model は ideal waveform synthesis を担当する.
 
 主な責務は次である.
 
-- `SignalSpec` と `SignalBlockState` から signal ごとの IQ block を生成する.
+- `SignalSpec`, `SignalBlockState`, and code-specific synthesis input から signal ごとの IQ block を生成する.
 - `SignalCode` ごとの dispatch を閉じ込める.
 - constellation-specific assignment を解決する.
 - nominal signal parameter catalog を参照する.
@@ -35,8 +35,17 @@ impl WaveformSynthesizer {
         &mut self,
         spec: &SignalSpec,
         state: &SignalBlockState,
+        code_input: &CodeSynthesisInput,
         out: &mut [num_complex::Complex32],
     ) -> anyhow::Result<()>;
+}
+
+pub enum CodeSynthesisInput {
+    L1Ca(L1CaSynthesisInput),
+}
+
+pub struct L1CaSynthesisInput {
+    // Supplies LNAV data sign as a function of absolute sample index or segment.
 }
 ```
 
@@ -66,6 +75,7 @@ sample type 可変性を public API 全体へ型パラメータとして持ち�
 - `RuntimeScenario`
 - `RuntimeSignalId` から dense index への mapping
 - provider-derived evolving per-signal state
+- RINEX Navigation file parser state
 
 `WaveformSynthesizer` は code phase, carrier phase, Doppler, amplitude を内部の evolving per-signal state として保持しない.
 これらは block ごとに `SignalBlockState` として渡される.
@@ -75,7 +85,8 @@ sample type 可変性を public API 全体へ型パラメータとして持ち�
 `SignalCode` ごとの差異は `WaveformSynthesizer` 内で dispatch する.
 
 engine は `SignalCode` ごとの synth implementation を直接 `match` しない.
-engine は `RuntimeSignalEntry` を分解し, `SignalSpec` と `SignalBlockState` だけを `WaveformSynthesizer` へ渡す.
+engine は `RuntimeSignalEntry` を分解し, `SignalSpec`, `SignalBlockState`, and code-specific synthesis input を `WaveformSynthesizer` へ渡す.
+engine は signal code ごとの waveform algorithm detail を直接実装しない.
 
 current scope の synthesis target は `SignalCode::L1CA` である.
 GPS L1 C/A と QZSS L1 C/A は同じ signal code implementation で扱い, constellation-specific assignment は synthesis model 内で解決する.
@@ -84,8 +95,14 @@ GPS L1 C/A と QZSS L1 C/A は同じ signal code implementation で扱い, const
 
 generic core には, signal code をまたいで意味が保たれる state だけを置く.
 
-L1 C/A の data sign は current scope では synthesis implementation 内の固定値として扱ってよい.
-public な code-specific state type は導入しない.
+L1 C/A の data sign は current scope では LNAV data bit simulation によって決まる.
+public generic `SignalBlockState` へ data bit を追加しない.
+
+L1 C/A synthesis は block 内で data bit transition が起きる場合を扱う.
+1 block が 20 ms の LNAV bit boundary をまたぐ場合でも, block 全体に単一 data bit を仮定しない.
+
+LNAV data bit source は signal synthesis model 側の code-specific input である.
+RINEX Navigation file の parsing and broadcast ephemeris normalization は signal synthesis model の責務ではない.
 
 将来, pilot/data distinction, secondary code, code-specific runtime state が必要になった場合は, signal synthesis model の局所的な surface として追加する.
 その場合でも, generic `SignalBlockState` へ signal-code-specific field を追加しない.
@@ -111,3 +128,4 @@ current scope では次を導入しない.
 - block loop 内の不要な allocation
 - signal code 追加のための過剰な trait object
 - active signal set を synthesizer が所有する構成
+- per-sample callback for navigation bit lookup

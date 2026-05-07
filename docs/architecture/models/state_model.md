@@ -49,6 +49,7 @@ pub trait SignalBlockStateProvider {
 
 provider family には explicit input, physical simulation, scripted state generation, interactive control などがあり得る.
 current scope では explicitly specified input に基づく provider family を `Explicit` と呼ぶ.
+測位可能な IQ 生成に使う broadcast navigation source 由来の provider family を `BroadcastEphemeris` と呼ぶ.
 
 ## Provider Topology
 
@@ -76,11 +77,12 @@ pub struct ProviderTopology {
 provider spec は live provider をどう構築するかを表す declarative specification である.
 provider spec は mutable runtime state を持たない.
 
-current scope の provider family は `Explicit` である.
+current scope の provider family は `Explicit` と `BroadcastEphemeris` である.
 
 ```rust
 pub enum SignalBlockStateProviderSpec {
     Explicit(ExplicitProviderSpec),
+    BroadcastEphemeris(BroadcastEphemerisProviderSpec),
 }
 
 pub struct ExplicitProviderSpec {
@@ -91,10 +93,56 @@ pub struct ExplicitInitialStateEntry {
     pub id: RuntimeSignalId,
     pub initial_block_state: SignalBlockState,
 }
+
+pub struct BroadcastEphemerisProviderSpec {
+    pub receiver: ReceiverSpec,
+    pub navigation_source: NavigationSourceSpec,
+}
+
+pub struct ReceiverSpec {
+    // Fixed receiver coordinate representation is defined by implementation.
+}
+
+pub enum NavigationSourceSpec {
+    RinexNav(RinexNavSourceSpec),
+}
+
+pub struct RinexNavSourceSpec {
+    // File path and accepted RINEX version/message filters are defined by implementation.
+}
 ```
 
 `ExplicitInitialStateEntry` は explicit provider の初期条件 entry である.
 `ExplicitInitialStateEntry.initial_block_state` は provider 初期条件であり, `RuntimeSignalEntry` や `ProviderTopology` に複製しない.
+
+## Broadcast Ephemeris Provider
+
+`BroadcastEphemerisSignalBlockStateProvider` は broadcast navigation source と fixed receiver coordinate から block ごとの `SignalBlockState` を計算する provider である.
+
+`BroadcastEphemerisSignalBlockStateProvider` は construction 時に次を受け取る.
+
+- `ProviderTopology`
+- `BroadcastEphemerisProviderSpec`
+- scenario start time
+- `BlockSpec`
+
+この provider は次を計算してよい.
+
+- ephemeris selection
+- satellite clock correction
+- satellite position and velocity
+- geometric range and range rate
+- Doppler
+- code phase
+- carrier phase
+- amplitude
+
+この provider は waveform synthesis を行わない.
+この provider は LNAV word layout や data bit modulation を所有しない.
+LNAV data bit generation は signal synthesis model 側の code-specific input で扱う.
+
+first implementation may assume static receiver, zero receiver clock bias, zero receiver clock drift, no atmospheric delay, no multipath, and no frontend non-idealities.
+These assumptions must be explicit runtime or validation assumptions, not silent fallback.
 
 ## Explicit Provider
 
@@ -125,9 +173,9 @@ current scope では, explicit initial state は runtime signal inventory の全
 
 ## Future Provider Families
 
-physical simulation や scripted state generation は, `SignalBlockStateProvider` の provider family として追加する.
+full physical simulation や scripted state generation は, `SignalBlockStateProvider` の provider family として追加する.
 
-physical provider は ephemeris, receiver state, time model などから `SignalBlockState` を計算してよい.
+`BroadcastEphemeris` は current scope の limited provider family であり, full physical simulation model ではない.
 scripted provider は block sequence に基づく scripted state を供給してよい.
 
 いずれの場合も, waveform synthesis は provider family を知らない.

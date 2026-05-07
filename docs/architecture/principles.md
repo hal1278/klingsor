@@ -17,6 +17,7 @@
 - config model と runtime model の分離
 - output の責務分離
 - block-based execution
+- scenario time, receiver coordinate, and broadcast navigation source
 - hot path の単純性
 - current non-goals
 
@@ -112,7 +113,8 @@ signal-code-specific detail は signal synthesis model 側に閉じる.
 - secondary code
 - waveform family 固有の補助 state
 
-現時点では L1 C/A の data sign は signal synthesis 側の固定値として扱ってよい.
+L1 C/A の navigation data bit は signal synthesis 側の code-specific input として扱う.
+`SignalBlockState` に data bit を追加しない.
 
 将来 code-specific state が必要になった場合でも, まず signal synthesis model 側の局所的な surface として検討する.
 
@@ -125,6 +127,28 @@ engine は `SignalCode` ごとの waveform algorithm detail を知らない.
 engine は signal code ごとの synth implementation を直接 `match` しない.
 
 engine は `SignalSpec` と `SignalBlockState` を `WaveformSynthesizer` へ渡し, signal-code-specific dispatch は `WaveformSynthesizer` 側で行う.
+
+## Scenario time, receiver coordinate, and navigation source
+
+測位可能な IQ 生成を current scope に含める.
+
+minimum scope は次である.
+
+- scenario start time
+- fixed receiver coordinate
+- GPS/QZSS L1 C/A
+- RINEX Navigation file 由来の broadcast navigation data
+- LNAV data bit simulation
+- no AWGN
+- file output
+
+scenario start time は navigation message timing, ephemeris selection, and block time derivation の source of truth である.
+receiver coordinate は code phase, carrier phase, Doppler, and visibility calculation の input である.
+RINEX Navigation file は broadcast ephemeris and clock parameters の source であり, raw navigation bit stream そのものとして扱わない.
+
+broadcast navigation source から receive state を計算する責務は provider family に置く.
+LNAV data bit generation は signal-code-specific synthesis input として扱う.
+output codec, packetization, and transport は navigation data semantics を知らない.
 
 ## Config model and runtime model
 
@@ -154,7 +178,8 @@ transport は file, TCP など外部転送先を扱う.
 
 file output と TCP output は transport の違いであり, codec contract と混同しない.
 
-PocketSDR compatibility profile と general IQ format の命名および contract は未確定事項として扱う.
+PocketSDR compatibility profile は general IQ format として扱わない.
+first target は PocketSDR `INT8X2` compatibility profile である.
 
 ## Block-based execution
 
@@ -206,13 +231,15 @@ provider 実体, synthesizer scratch, transport 内部 buffer への直接アク
 
 以下は current scope 外である.
 
-- full physical simulation model
-- ephemeris / world / 3D environment の実装
+- full physical simulation model beyond broadcast-ephemeris-derived static receiver simulation
+- 3D environment の実装
 - finer-than-block control
 - event-driven active-set architecture
 - advanced multipath
 - atmospheric delay
 - frontend non-idealities
+- realtime stream output before first PocketSDR file compatibility validation
+- RF TX before first PocketSDR file compatibility validation
 - GUI 実装
 - plugin / ABI stability
 - multi-language documentation maintenance
