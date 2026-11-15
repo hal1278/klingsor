@@ -19,6 +19,9 @@ sample_rate: 4092000
 block:
   samples: 1023
 
+rf_channel:
+  lo_frequency_hz: 1575420000
+
 receiver:
   frame: ecef
   position_m: [0.0, 0.0, 0.0]
@@ -60,6 +63,7 @@ effects:
 - `FileConfig`
 - `SignalConfig`
 - `BlockConfig`
+- `RfChannelConfig`
 - `ReceiverConfig`
 - `NavigationConfig`
 - `SignalBlockStateProviderConfig`
@@ -83,6 +87,7 @@ config field mapping は次である.
 | `duration` | `RuntimeScenario.duration` |
 | `sample_rate` | `BlockSpec.sample_rate_hz` |
 | `block.samples` | `BlockSpec.block_samples` |
+| `rf_channel.lo_frequency_hz` | `RfChannelSpec.lo_frequency_hz` |
 | `receiver` | `ReceiverSpec` |
 | `navigation.rinex_nav` | `NavigationSourceSpec::RinexNav` |
 | `navigation.messages` | navigation message filter |
@@ -98,8 +103,8 @@ config field mapping は次である.
 | `effects.awgn_sigma` | AWGN effect parameter |
 | `effects.awgn_seed` | AWGN deterministic seed |
 
-`satellite` は `SatelliteId.number` へ対応する.
-その値の constellation-specific な意味論は `../issues.md` で扱う.
+`satellite` は `SatelliteId.number` へ対応し, PRN number として解釈する.
+PRN の定義は `../architecture/models/domain_model.md` に従う.
 
 ## Signal Normalization
 
@@ -110,7 +115,9 @@ normalization rules は次である.
 - `constellation: gps` は `Constellation::Gps` へ対応する.
 - `constellation: qzss` は `Constellation::Qzss` へ対応する.
 - `code: l1ca` は `SignalCode::L1CA` へ対応する.
-- `satellite` は accepted config domain における正の satellite number でなければならない.
+- `satellite` は constellation ごとの PRN range 内でなければならない.
+  GPS は `1` から `32`, QZSS は `193` から `202` とする.
+- QZSS の `satellite: 1` のような RINEX satellite number は PRN として補正せず validation error とする.
 - duplicate `SignalSpec` は validation error とする.
 
 `RuntimeSignalId` は normalization 中に採番する.
@@ -147,12 +154,32 @@ validation rules は次である.
 - `receiver` は supported coordinate frame から `ReceiverSpec` へ normalize できなければならない.
 - `navigation.rinex_nav` は readable file path として validate する.
 - accepted navigation message type は first target では `lnav` だけである.
+- accepted RINEX Navigation version は 3.0x と 4.0x である.
+  それ以外の version は validation error とする.
+- RINEX 3.0x では GPS (`G`) と QZSS (`J`) の navigation record を LNAV record として読む.
+- RINEX 4.0x では `EPH Gxx LNAV` と `EPH Jxx LNAV` record を読む.
+  他の message type の record は selection 対象外として読み飛ばす.
+- RINEX satellite id は PRN へ変換する.
+  QZSS の `Jnn` は PRN `192 + nn` とする.
+- RINEX 3.0x と 4.0x の record は同じ normalized broadcast navigation record へ変換する.
 - configured signal は GPS/QZSS L1 C/A でなければならない.
 - missing RINEX Navigation record は validation error とする.
 - non-finite broadcast navigation value は validation error とする.
 
 first implementation may reject moving receivers, non-zero receiver clock drift, unsupported RINEX versions, unsupported navigation message types, unhealthy satellites, and constellations other than GPS/QZSS.
 rejection must be explicit.
+
+## RF Channel Validation
+
+`rf_channel.lo_frequency_hz` は required である.
+省略は validation error とし, default value を補完しない.
+
+`rf_channel.lo_frequency_hz` は finite かつ positive でなければならない.
+
+各 configured signal について, IF frequency `nominal signal frequency - lo_frequency_hz` の絶対値は `sample_rate / 2` 未満でなければならない.
+違反は validation error とする.
+
+Doppler を加えた carrier frequency が Nyquist range を超える場合は, run 中の synthesis error とする.
 
 ## Block And Duration Validation
 

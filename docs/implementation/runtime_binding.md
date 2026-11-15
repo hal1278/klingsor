@@ -13,16 +13,18 @@ runtime assembly order は次である.
 
 1. scenario start time を構築する.
 2. `BlockSpec` を構築する.
-3. receiver coordinate を normalize する.
-4. RINEX Navigation source を normalize する.
-5. `SignalConfig` を `SignalSpec` へ normalize する.
-6. deterministic order で `RuntimeSignalId` を採番する.
-7. `RuntimeSignalEntry` の vector を構築する.
-8. `SignalBlockStateProviderSpec` を構築する.
-9. navigation data bit generation spec を構築する.
-10. `OutputSpec` を構築する.
-11. effects parameter を runtime parameter として構築する.
-12. `RuntimeScenario` を構築する.
+3. `RfChannelSpec` を構築する.
+4. receiver coordinate を normalize する.
+5. RINEX Navigation source を normalize する.
+6. `SignalConfig` を `SignalSpec` へ normalize する.
+7. configured signal ごとに IF frequency が Nyquist range 内であることを検査する.
+8. deterministic order で `RuntimeSignalId` を採番する.
+9. `RuntimeSignalEntry` の vector を構築する.
+10. `SignalBlockStateProviderSpec` を構築する.
+11. navigation data bit generation spec を構築する.
+12. `OutputSpec` を構築する.
+13. effects parameter を runtime parameter として構築する.
+14. `RuntimeScenario` を構築する.
 
 `RuntimeSignalEntry` は current mutable state を持たない.
 explicit initial state は `ExplicitProviderSpec` にだけ置く.
@@ -57,7 +59,7 @@ unsupported constellation, unsupported signal code, missing broadcast navigation
 
 ## Waveform Synthesizer Construction
 
-engine run start 時に `WaveformSynthesizer::new(runtime.block_spec)` を 1 回呼ぶ.
+engine run start 時に `WaveformSynthesizer::new(runtime.block_spec, runtime.rf_channel)` を 1 回呼ぶ.
 
 `WaveformSynthesizer` は run 中に再利用する.
 block ごとに fresh instance を作る前提にしない.
@@ -129,6 +131,7 @@ minimum output-backed runtime execution は次を満たす.
 - transport は file とする.
 - RF channel count は 1 とする.
 - `.tag` sidecar は file output artifact として扱う.
+- `.tag` の `F_LO` は `RuntimeScenario.rf_channel` から出力する.
 
 PocketSDR compatibility validation order は次とする.
 
@@ -139,7 +142,27 @@ PocketSDR compatibility validation order は次とする.
 5. LNAV decode validation.
 6. PVT validation.
 
-`pocket_sdr.py` が 1 RF channel input を拒否する場合のみ, 2CH identical, second-channel blank, or PocketSDR patch を検討する.
+PocketSDR の `INT8X2` は 1 RF channel format であるため, 2CH identical や second-channel blank の compatibility mode は導入しない.
+
+## Reference Implementation Validation
+
+independent reference implementation として MRTKLIB を使う.
+RTKLIB は reference として使わない.
+
+MRTKLIB は validation 用の test oracle であり, workspace crate の build dependency や runtime dependency にしない.
+`cargo test` は MRTKLIB の build や link を要求しない.
+
+MRTKLIB を使う validation は次である.
+
+- satellite position and clock: MRTKLIB `eph2pos` で計算した値を fixture として保存し, Rust test は fixture と比較する.
+- RINEX Navigation normalization: MRTKLIB の RINEX reader が読んだ ephemeris を fixture として保存し, RINEX 3.0x と 4.0x の normalization 結果と比較する.
+- LNAV word and parity: simulator が生成した subframe を MRTKLIB `decode_word` で parity check する.
+- LNAV content: simulator が生成した subframe を MRTKLIB `decode_frame` で decode し, source RINEX Navigation record と比較する.
+
+fixture を生成する tool と LNAV round-trip validation tool は `tools/` 配下に置く.
+fixture には生成に使った MRTKLIB version を記録する.
+
+LNAV の独立した最終確認は PocketSDR `pocket_trk` の navigation data decode で行う.
 
 ## Observe Binding
 

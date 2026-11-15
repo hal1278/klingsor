@@ -180,6 +180,7 @@ RuntimeSignalEntry
 | `Output` | 生成 sample を外部へ出すための output model. |
 | `Packetization` | output unit への区切り. |
 | `Provider` | state を供給する provider model. |
+| `RfChannel` | output RF channel. LO frequency など run-level の RF channel 属性を表す. |
 | `ProviderTopology` | provider construction に使う topology. |
 | `RuntimeSignal` | runtime signal inventory 内の signal. |
 | `Satellite` | constellation 内の satellite identity を表す domain term. |
@@ -190,9 +191,9 @@ RuntimeSignalEntry
 | `Waveform` | signal synthesis の対象となる waveform. |
 
 `Satellite` は現時点の domain term として採用する.
-ただし, `SatelliteId` の意味論は全 constellation に対する最終 model ではない.
-PRN, SVID, RINEX satellite id, space vehicle number が全 constellation で同一とは限らないため,
-詳細は `issues.md` で扱う.
+current scope では `SatelliteId.number` は PRN number を表す.
+定義は `../architecture/models/domain_model.md` が所有する.
+GPS/QZSS 以外の constellation を追加するときは, PRN, SVID, slot number などとの関係を再確認する.
 
 ### RoleSuffix
 
@@ -430,6 +431,7 @@ SignalCode::E5aI
 | PRN   | `Prn`           |
 | SVID  | `Svid`          |
 | IQ    | `Iq`            |
+| RF    | `Rf`            |
 | TCP   | `Tcp`           |
 | UDP   | `Udp`           |
 
@@ -519,6 +521,8 @@ ExplicitProviderSignalInitialBlockStateEntry
 - signal block state を供給する live object は `SignalBlockStateProvider` とする.
 - explicit input に基づく signal block state provider は `ExplicitSignalBlockStateProvider` とする.
 - first PocketSDR codec profile は `PocketSdrInt8x2` とする.
+- run-level output RF channel の declarative specification は `RfChannelSpec` とする.
+- `SatelliteId.number` は current scope では PRN number を表す.
 - `SignalCode::L1CA` のように, `SignalCode` enum variant は GNSS 仕様表記を優先する.
 - 通常の acronym / initialism は Rust style に従い, `Iq8`, `Tcp`, `Gnss` のように扱う.
 
@@ -526,7 +530,6 @@ ExplicitProviderSignalInitialBlockStateEntry
 
 以下は未確定である.
 
-- `SatelliteId` の意味論.
 - future general codec/profile naming beyond `PocketSdrInt8x2`.
 
 未確定事項の詳細議論は `issues.md` で扱う. この文書では, 命名規則に影響する未確定事項として列挙する.

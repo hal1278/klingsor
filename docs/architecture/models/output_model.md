@@ -91,23 +91,40 @@ multi-RF-channel output は first file compatibility validation の後に扱う.
 PocketSDR `.tag` file は codec ではない.
 `.tag` は file transport に付随する sidecar metadata artifact である.
 
-PocketSDR sidecar は少なくとも次を表す.
+PocketSDR sidecar は PocketSDR `sdr_tag_write()` と同じ key set を同じ順で表す.
 
 - `PROG`
 - `TIME`
 - `FMT`
+- `NCH`
 - `F_S`
 - `F_LO`
 - `IQ`
 - `BITS`
 
-first target の default values は次とする.
+first target の values は次とする.
 
+- `PROG` は simulator 名とする.
+- `TIME` は scenario start time を GPST の `yyyy/mm/dd hh:mm:ss.sss` 形式で出力する.
 - `FMT = INT8X2`
+- `NCH = 1`
+- `F_S` は `BlockSpec.sample_rate_hz` を MHz 単位で出力する.
+- `F_LO` は `RfChannelSpec.lo_frequency_hz` を MHz 単位で出力する.
 - `IQ = 2`
-- `F_S` は `BlockSpec.sample_rate_hz` から出力する.
-- `F_LO` は generated complex IF samples と整合する output RF channel profile から出力する.
-- `BITS` は encoder effective quantization bits と一致させる.
+- `BITS = 8`
+
+PocketSDR の reader 挙動として次を前提にする.
+
+- `INT8X2` は 1 RF channel の format であり, 1 RF channel file をそのまま受け付ける.
+- `INT8X2` では reader が `BITS` を参照せず 8 bit として扱う.
+- `pocket_acq` と `pocket_trk` は `TIME` を参照しない.
+  `TIME` は metadata であり, receiver time は navigation data decode から確定する.
+- reader は input sample を自動 scaling した後に内部表現へ clip する.
+  そのため codec の scaling は int8 range 内で saturation を避けることを優先する.
+
+PocketSDR の reader は `F_S` と `F_LO` を `%lf` で読む.
+`F_S` と `F_LO` は, 読み戻した値が `BlockSpec.sample_rate_hz` と `RfChannelSpec.lo_frequency_hz` に一致する桁数で出力する.
+PocketSDR writer の `%.9g` 書式に揃えるために値を丸めない.
 
 `.tag` generation は `.bin` byte stream generation を変更してはならない.
 `.tag` write failure は file output artifact failure として扱う.

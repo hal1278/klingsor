@@ -45,6 +45,30 @@ block duration は `sample_rate_hz` と `block_samples` から導出する.
 `BlockEpoch.first_sample_index` は絶対 sample index であり, `block_index * block_spec.block_samples` と整合しなければならない.
 floating-point の time value を primary block position として使わない.
 
+## RF Channel
+
+`RfChannelSpec` は run-level の output RF channel を表す.
+`RfChannelSpec` は run 開始時に確定し, run 中は不変である.
+
+```rust
+pub struct RfChannelSpec {
+    pub lo_frequency_hz: f64,
+}
+```
+
+`RfChannelSpec.lo_frequency_hz` は generated complex IF samples の基準となる local oscillator frequency である.
+finite かつ positive でなければならない.
+
+`lo_frequency_hz` は利用者が明示指定する.
+implementation は default value を補完しない.
+
+signal ごとの IF frequency は `nominal signal frequency - lo_frequency_hz` と定義する.
+この定義は PocketSDR が `.tag` の `F_LO` から IF frequency を導出する規則と一致する.
+
+current scope の RF channel count は 1 とする.
+同じ `RfChannelSpec` を waveform synthesis と output sidecar の両方が参照する.
+別の source of truth として LO frequency を output 側に重複保持しない.
+
 ## Runtime Signal Inventory
 
 runtime signal inventory は run 内で処理対象となる configured signal の manifest である.
@@ -85,6 +109,7 @@ pub struct RuntimeScenario {
     pub start_time: GpstTime,
     pub duration: GpstDuration,
     pub block_spec: BlockSpec,
+    pub rf_channel: RfChannelSpec,
     pub signals: Vec<RuntimeSignalEntry>,
     pub state_provider: SignalBlockStateProviderSpec,
     pub navigation_data: NavigationDataSpec,

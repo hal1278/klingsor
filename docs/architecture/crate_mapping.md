@@ -62,6 +62,7 @@ klingsor-domain
 - `SampleRateHz`
 - `BlockSpec`
 - `BlockEpoch`
+- `RfChannelSpec`
 - `SignalBlockState`
 
 `klingsor-domain` は provider, waveform implementation, engine runtime object, output backend, CLI config shape を所有しない.

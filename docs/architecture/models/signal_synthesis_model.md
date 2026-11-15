@@ -26,10 +26,11 @@ provider は waveform synthesis を行わない.
 ```rust
 pub struct WaveformSynthesizer {
     block_spec: BlockSpec,
+    rf_channel: RfChannelSpec,
 }
 
 impl WaveformSynthesizer {
-    pub fn new(block_spec: BlockSpec) -> Self;
+    pub fn new(block_spec: BlockSpec, rf_channel: RfChannelSpec) -> Self;
 
     pub fn synthesize_block(
         &mut self,
@@ -49,9 +50,23 @@ pub struct L1CaSynthesisInput {
 }
 ```
 
-`WaveformSynthesizer` は run-level の `BlockSpec` を保持する.
+`WaveformSynthesizer` は run-level の `BlockSpec` と `RfChannelSpec` を保持する.
 `out.len()` は `block_spec.block_samples` と一致しなければならない.
 一致しない場合は error とする.
+
+## IF Carrier
+
+`WaveformSynthesizer` は RF frequency の carrier を直接 sample しない.
+signal ごとの carrier frequency は次で定義する.
+
+```text
+carrier_hz = (nominal signal frequency - rf_channel.lo_frequency_hz) + SignalBlockState.doppler_hz
+```
+
+IF frequency の定義は execution model の `RfChannelSpec` に従う.
+
+complex IQ sampling では `|carrier_hz| < sample_rate_hz / 2` でなければならない.
+違反は aliasing として silent に扱わず, synthesis error とする.
 
 current scope の internal IQ representation は `Complex32` とする.
 sample type 可変性を public API 全体へ型パラメータとして持ち込まない.
@@ -61,6 +76,7 @@ sample type 可変性を public API 全体へ型パラメータとして持ち�
 `WaveformSynthesizer` が保持してよいものは次に限る.
 
 - `BlockSpec`
+- `RfChannelSpec`
 - signal-code dispatch
 - nominal signal catalog への参照または lookup table
 - immutable per-family constants

@@ -92,7 +92,20 @@ current scope では, 1 つの runtime signal inventory 内で同一 `SignalSpec
 
 同一 physical signal の複数 component, multipath, 複数 RF chain, 複数 antenna を扱う場合は, `SignalSpec` を重複させず, 追加 identity を導入して表現する.
 
-## Open Point
+## Satellite Number
 
-`SatelliteId.number` の constellation 別意味論は `issues.md` で扱う.
-PRN, SVID, RINEX satellite id, space vehicle number は全 constellation で同一とは限らない.
+current scope では `SatelliteId.number` は PRN number とする.
+
+- GPS は PRN 1 から 32 とする.
+- QZSS は PRN 193 から 202 とする.
+
+この規則は MRTKLIB と PocketSDR の内部 satellite numbering と一致する.
+
+RINEX satellite id (`G01`, `J01` など) は external text representation であり, `SatelliteId.number` ではない.
+RINEX satellite id から PRN への変換は navigation source normalization が行う.
+QZSS では `Jnn` を PRN `192 + nn` へ変換する.
+
+QZSS の `1` から `10` のような RINEX satellite number を `SatelliteId.number` として受け付けない.
+PRN range 外の値は validation error とする.
+
+GPS/QZSS 以外の constellation で PRN, SVID, slot number などが一致しない場合の意味論は, その constellation を scope に入れるときに定義する.

@@ -2,25 +2,7 @@
 
 ## Architecture
 
-- `SatelliteId.number` の constellation 別意味論.
-  PRN, SVID, RINEX satellite id, space vehicle number は全 constellation で同一とは限らない.
-
 - L5I, E5aI など, I/Q で別の wave を生成する signal code を同一 sample representation として扱うか.
-
-- PocketSDR `.tag` compatibility validation.
-  Validate accepted key set, one-channel field lists, `BITS` semantics, and `TIME` time-system semantics against PocketSDR.
-
-- PocketSDR file input one-channel compatibility.
-  Start with one RF channel. Add 2CH identical or blank-channel compatibility mode only if PocketSDR rejects one-channel input.
-
-- IF / LO contract for file output.
-  Define how generated complex IF samples map to `F_LO` and signal RF frequency before claiming PocketSDR file compatibility.
-
-- RINEX Navigation support boundary.
-  First target is GPS/QZSS LNAV. RINEX version coverage and QZSS-specific record details must be validated during implementation.
-
-- LNAV word and parity generation validation source.
-  Select test vectors or independent validation references before accepting decoded navigation data as correct.
 
 - nominal signal parameter catalog / helper の public API.
 

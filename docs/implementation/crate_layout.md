@@ -29,6 +29,7 @@ crates/klingsor-domain/
     lib.rs
     time.rs
     block.rs
+    rf_channel.rs
     signal.rs
 ```
 
@@ -36,6 +37,7 @@ module responsibility は次である.
 
 - `time.rs`: `GpstTime`, `GpstDuration`
 - `block.rs`: `SampleRateHz`, `BlockSpec`, `BlockEpoch`
+- `rf_channel.rs`: `RfChannelSpec`
 - `signal.rs`: `Constellation`, `SatelliteId`, `SignalCode`, `SignalSpec`, `SignalBlockState`
 - `lib.rs`: public re-export と crate-level documentation
 

@@ -27,6 +27,7 @@ Allowed to edit:
 - `crates/**`
 - `tests/**`
 - `examples/**`
+- `tools/**` for reference validation tools and fixture generators
 - `docs/**` only when implementation reveals a necessary documentation correction
 - `.gitignore`
 - `.codex/progress.md`
@@ -120,6 +121,20 @@ Prefer explicit validation errors over silent normalization.
 Do not hide invariant violations by defaulting values.
 
 Keep tests close to the crate that owns the behavior.
+
+## Reference validation
+
+Use MRTKLIB as the independent reference implementation for RINEX Navigation, satellite position/clock, and LNAV validation.
+Do not use RTKLIB as the reference.
+
+MRTKLIB is a test oracle only:
+
+- Do not add MRTKLIB as a build or runtime dependency of any workspace crate.
+- `cargo test` must not require building or linking MRTKLIB.
+- Store MRTKLIB-derived values as fixtures that Rust tests compare against, and record the MRTKLIB version used.
+- Keep fixture generators and MRTKLIB round-trip validation tools under `tools/`.
+
+See `docs/implementation/runtime_binding.md` for the validation list.
 
 ## Issue handling
 

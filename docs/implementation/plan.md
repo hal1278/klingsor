@@ -43,6 +43,7 @@ workspace member は `klingsor-domain`, `klingsor-waveform`, `klingsor-engine`, 
 
 - time value
 - block value
+- RF channel value
 - signal identity
 - generic signal block state value
 
@@ -50,7 +51,9 @@ workspace member は `klingsor-domain`, `klingsor-waveform`, `klingsor-engine`, 
 
 - `GpstTime` と `GpstDuration` が domain value として使える.
 - `BlockSpec` と `BlockEpoch` の invariant を test できる.
+- `RfChannelSpec` が non-finite または non-positive の LO frequency を拒否する.
 - `SignalSpec` が `Constellation`, `SatelliteId`, `SignalCode` から構成される.
+- `SatelliteId.number` が PRN number として扱われる.
 - `SignalBlockState` が signal-code-specific field を持たない.
 
 ## Step 3: `klingsor-waveform`
@@ -59,10 +62,13 @@ workspace member は `klingsor-domain`, `klingsor-waveform`, `klingsor-engine`, 
 
 この step の完了条件:
 
-- `WaveformSynthesizer::new(block_spec)` が run-level `BlockSpec` を保持する.
+- `WaveformSynthesizer::new(block_spec, rf_channel)` が run-level `BlockSpec` と `RfChannelSpec` を保持する.
+- carrier frequency が `nominal signal frequency - lo_frequency_hz + doppler_hz` で合成される.
+- Nyquist range 外の carrier frequency が synthesis error になる.
 - `WaveformSynthesizer::synthesize_block(...)` が `SignalSpec` と `SignalBlockState` だけを受け取る.
 - `out.len()` が `BlockSpec.block_samples` と異なる場合は error になる.
 - GPS/QZSS L1 C/A assignment の差異が `klingsor-waveform` 内に閉じる.
+- QZSS L1 C/A assignment が PRN 193 から 202 だけを受け付ける.
 - `data_bit` が generic `SignalBlockState` に入らない.
 
 ## Step 4: `klingsor-engine`
@@ -77,10 +83,14 @@ workspace member は `klingsor-domain`, `klingsor-waveform`, `klingsor-engine`, 
 - provider output の dense order が `ProviderTopology.signals` の order と一致する.
 - `WaveformSynthesizer` が engine run ごとに生成され, run 中に再利用される.
 - output runner boundary が `BlockLoopState` と codec/packetization/transport を分離する.
+- RINEX Navigation 3.0x と 4.0x の GPS/QZSS LNAV record を同じ normalized broadcast navigation record へ変換できる.
 - scenario start time, fixed receiver coordinate, and RINEX Navigation source から `BroadcastEphemeris` provider を構築できる.
+- satellite position and clock が MRTKLIB 由来 fixture と一致する.
 - GPS/QZSS L1 C/A LNAV data bit simulation ができる.
+- 生成した LNAV subframe が MRTKLIB `decode_word` と `decode_frame` の round-trip validation を通る.
 - file transport と `PocketSdrInt8x2` codec で no-AWGN minimum scenario を direct runtime execution できる.
 - PocketSDR `.tag` sidecar を file output artifact として生成できる.
+- `.tag` の `F_LO` が `RfChannelSpec.lo_frequency_hz` と一致する.
 - AWGN を使う場合, deterministic contract を満たす.
 - observe は block-level event または snapshot のみを出す.
 
@@ -108,6 +118,7 @@ command surface は少なくとも次を持つ.
 この step の完了条件:
 
 - `FileConfig` を parse できる.
+- `rf_channel.lo_frequency_hz` の省略が validation error になる.
 - validation error を config boundary で明示できる.
 - `RuntimeSignalId` が normalization 中に deterministic に採番される.
 - `ProviderTopology` を構築できる.
@@ -128,6 +139,11 @@ minimum end-to-end scenario は次を含む.
 - file output
 - PocketSDR `.bin + .tag`
 - `PocketSdrInt8x2`
+- user-specified `rf_channel.lo_frequency_hz`
+
+reference validation は `runtime_binding.md` の Reference Implementation Validation に従う.
+MRTKLIB 由来の fixture は `cargo test` で比較できる形で保存する.
+MRTKLIB を必要とする round-trip validation は `tools/` 配下の validation tool として `cargo test` から分離する.
 
 ## Step 7: Documentation And Examples
 
