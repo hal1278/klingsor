@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use klingsor_domain::{BlockEpoch, SignalBlockState};
+use klingsor_domain::{BlockEpoch, BlockSpec, GpstTime, SignalBlockState, SignalSpec};
 
 use crate::runtime::{EngineError, NavigationSourceSpec, ReceiverSpec, RuntimeSignalId};
 use crate::topology::ProviderTopology;
@@ -69,6 +69,26 @@ pub trait SignalBlockStateProvider {
         epoch: BlockEpoch,
         out: &mut [SignalBlockState],
     ) -> Result<(), EngineError>;
+}
+
+/// Runtime provider dispatch boundary.
+#[derive(Debug, Clone)]
+pub enum RuntimeSignalBlockStateProvider {
+    Explicit(ExplicitSignalBlockStateProvider),
+    BroadcastEphemeris(BroadcastEphemerisSignalBlockStateProvider),
+}
+
+impl SignalBlockStateProvider for RuntimeSignalBlockStateProvider {
+    fn fill_block_states(
+        &mut self,
+        epoch: BlockEpoch,
+        out: &mut [SignalBlockState],
+    ) -> Result<(), EngineError> {
+        match self {
+            Self::Explicit(provider) => provider.fill_block_states(epoch, out),
+            Self::BroadcastEphemeris(provider) => provider.fill_block_states(epoch, out),
+        }
+    }
 }
 
 /// Explicit signal block state provider.
@@ -144,13 +164,85 @@ impl SignalBlockStateProvider for ExplicitSignalBlockStateProvider {
     }
 }
 
+/// Broadcast-ephemeris signal block state provider skeleton.
+#[derive(Debug, Clone)]
+pub struct BroadcastEphemerisSignalBlockStateProvider {
+    topology: ProviderTopology,
+    spec: BroadcastEphemerisProviderSpec,
+    start_time: GpstTime,
+    block_spec: BlockSpec,
+}
+
+impl BroadcastEphemerisSignalBlockStateProvider {
+    /// Validates construction inputs for the broadcast-ephemeris provider skeleton.
+    pub fn new(
+        topology: ProviderTopology,
+        spec: BroadcastEphemerisProviderSpec,
+        start_time: GpstTime,
+        block_spec: BlockSpec,
+    ) -> Result<Self, EngineError> {
+        for signal in &topology.signals {
+            validate_broadcast_ephemeris_signal(signal.spec)?;
+        }
+
+        let _provider = Self {
+            topology,
+            spec,
+            start_time,
+            block_spec,
+        };
+
+        Err(EngineError::BroadcastEphemerisProviderNotImplemented)
+    }
+
+    /// Returns the topology this provider skeleton was constructed with.
+    #[must_use]
+    pub fn topology(&self) -> &ProviderTopology {
+        &self.topology
+    }
+
+    /// Returns the provider-family declarative spec.
+    #[must_use]
+    pub fn spec(&self) -> &BroadcastEphemerisProviderSpec {
+        &self.spec
+    }
+
+    /// Returns the scenario start time.
+    #[must_use]
+    pub const fn start_time(&self) -> GpstTime {
+        self.start_time
+    }
+
+    /// Returns the run-level block spec.
+    #[must_use]
+    pub const fn block_spec(&self) -> BlockSpec {
+        self.block_spec
+    }
+}
+
+impl SignalBlockStateProvider for BroadcastEphemerisSignalBlockStateProvider {
+    fn fill_block_states(
+        &mut self,
+        _epoch: BlockEpoch,
+        _out: &mut [SignalBlockState],
+    ) -> Result<(), EngineError> {
+        Err(EngineError::BroadcastEphemerisProviderNotImplemented)
+    }
+}
+
+fn validate_broadcast_ephemeris_signal(_spec: SignalSpec) -> Result<(), EngineError> {
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::runtime::RuntimeSignalEntry;
     use crate::runtime::{NavigationSourceSpec, ReceiverSpec, RinexNavSourceSpec};
     use crate::topology::ProviderTopology;
-    use klingsor_domain::{BlockSpec, Constellation, SampleRateHz, SatelliteId, SignalCode, SignalSpec};
+    use klingsor_domain::{
+        BlockSpec, Constellation, GpstTime, SampleRateHz, SatelliteId, SignalCode, SignalSpec,
+    };
 
     fn signal(number: u16) -> SignalSpec {
         SignalSpec::new(
@@ -166,6 +258,10 @@ mod tests {
     fn epoch() -> BlockEpoch {
         let block_spec = BlockSpec::new(SampleRateHz::new(4_092_000).unwrap(), 16).unwrap();
         BlockEpoch::for_block(block_spec, 0).unwrap()
+    }
+
+    fn start_time() -> GpstTime {
+        GpstTime::from_nanoseconds_since_epoch(123_456_789)
     }
 
     fn topology() -> ProviderTopology {
@@ -193,6 +289,27 @@ mod tests {
                 navigation_source,
             })
         );
+    }
+
+    #[test]
+    fn broadcast_ephemeris_provider_skeleton_reaches_not_implemented_boundary() {
+        let topology = topology();
+        let receiver = ReceiverSpec::from_ecef_meters(1.0, 2.0, 3.0).unwrap();
+        let navigation_source =
+            NavigationSourceSpec::RinexNav(RinexNavSourceSpec::new("scenario.nav").unwrap());
+        let spec = BroadcastEphemerisProviderSpec::new(receiver, navigation_source);
+
+        let result = BroadcastEphemerisSignalBlockStateProvider::new(
+            topology,
+            spec,
+            start_time(),
+            BlockSpec::new(SampleRateHz::new(4_092_000).unwrap(), 16).unwrap(),
+        );
+
+        assert!(matches!(
+            result,
+            Err(EngineError::BroadcastEphemerisProviderNotImplemented)
+        ));
     }
 
     #[test]

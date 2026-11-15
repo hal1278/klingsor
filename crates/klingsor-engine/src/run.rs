@@ -5,7 +5,8 @@ use klingsor_waveform::WaveformSynthesizer;
 use crate::runtime::EngineError;
 use crate::runtime::RuntimeScenario;
 use crate::state_provider::{
-    ExplicitSignalBlockStateProvider, SignalBlockStateProvider, SignalBlockStateProviderSpec,
+    BroadcastEphemerisSignalBlockStateProvider, ExplicitSignalBlockStateProvider,
+    RuntimeSignalBlockStateProvider, SignalBlockStateProvider, SignalBlockStateProviderSpec,
 };
 use crate::topology::ProviderTopology;
 
@@ -85,18 +86,26 @@ where
     }
 }
 
-impl BlockLoopState<ExplicitSignalBlockStateProvider> {
-    /// Builds live explicit-provider block loop state from a runtime scenario.
+impl BlockLoopState<RuntimeSignalBlockStateProvider> {
+    /// Builds live provider-dispatch block loop state from a runtime scenario.
     pub fn from_runtime_scenario(scenario: &RuntimeScenario) -> Result<Self, EngineError> {
         let topology = ProviderTopology::from_runtime_signals(scenario.signals())?;
         let provider = match scenario.state_provider() {
             SignalBlockStateProviderSpec::Explicit(explicit_spec) => {
-                ExplicitSignalBlockStateProvider::new(&topology, explicit_spec)?
+                RuntimeSignalBlockStateProvider::Explicit(ExplicitSignalBlockStateProvider::new(
+                    &topology,
+                    explicit_spec,
+                )?)
             }
-            SignalBlockStateProviderSpec::BroadcastEphemeris(_) => {
-                return Err(EngineError::UnsupportedSignalBlockStateProvider {
-                    provider: "BroadcastEphemeris",
-                });
+            SignalBlockStateProviderSpec::BroadcastEphemeris(broadcast_spec) => {
+                RuntimeSignalBlockStateProvider::BroadcastEphemeris(
+                    BroadcastEphemerisSignalBlockStateProvider::new(
+                        topology.clone(),
+                        broadcast_spec.clone(),
+                        scenario.start_time(),
+                        scenario.block_spec(),
+                    )?,
+                )
             }
         };
 
@@ -537,9 +546,7 @@ mod tests {
 
         assert!(matches!(
             BlockLoopState::from_runtime_scenario(&scenario),
-            Err(EngineError::UnsupportedSignalBlockStateProvider {
-                provider: "BroadcastEphemeris",
-            })
+            Err(EngineError::BroadcastEphemerisProviderNotImplemented)
         ));
     }
 

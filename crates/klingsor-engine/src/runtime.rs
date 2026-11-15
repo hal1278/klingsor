@@ -341,8 +341,10 @@ pub enum EngineError {
     NonFiniteReceiverCoordinate { component: &'static str, value: f64 },
     /// RINEX Navigation source path must not be empty.
     EmptyRinexNavPath,
-    /// Provider family is declarative but has no live implementation yet.
-    UnsupportedSignalBlockStateProvider { provider: &'static str },
+    /// Broadcast-ephemeris provider does not support a configured signal.
+    UnsupportedBroadcastEphemerisSignal { spec: SignalSpec },
+    /// Broadcast-ephemeris provider has no state-generation implementation yet.
+    BroadcastEphemerisProviderNotImplemented,
     /// Block epoch construction failed.
     BlockEpoch { source: BlockEpochError },
     /// Waveform synthesis failed.
@@ -420,8 +422,11 @@ impl fmt::Display for EngineError {
                 "receiver coordinate must be finite: component={component}, value={value}"
             ),
             Self::EmptyRinexNavPath => f.write_str("RINEX Navigation source path must not be empty"),
-            Self::UnsupportedSignalBlockStateProvider { provider } => {
-                write!(f, "unsupported signal block state provider: {provider}")
+            Self::UnsupportedBroadcastEphemerisSignal { spec } => {
+                write!(f, "unsupported broadcast-ephemeris signal: {spec:?}")
+            }
+            Self::BroadcastEphemerisProviderNotImplemented => {
+                f.write_str("broadcast-ephemeris provider is not implemented")
             }
             Self::BlockEpoch { source } => {
                 write!(f, "block epoch construction failed: {source}")

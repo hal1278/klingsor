@@ -20,7 +20,8 @@ pub use runtime::{
     ReceiverSpec, RinexNavSourceSpec, RuntimeScenario, RuntimeSignalEntry, RuntimeSignalId,
 };
 pub use state_provider::{
-    BroadcastEphemerisProviderSpec, ExplicitInitialStateEntry, ExplicitProviderSpec,
-    ExplicitSignalBlockStateProvider, SignalBlockStateProvider, SignalBlockStateProviderSpec,
+    BroadcastEphemerisProviderSpec, BroadcastEphemerisSignalBlockStateProvider,
+    ExplicitInitialStateEntry, ExplicitProviderSpec, ExplicitSignalBlockStateProvider,
+    RuntimeSignalBlockStateProvider, SignalBlockStateProvider, SignalBlockStateProviderSpec,
 };
 pub use topology::{ProviderSignalEntry, ProviderTopology};
