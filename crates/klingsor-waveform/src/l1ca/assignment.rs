@@ -1,84 +1,81 @@
-use klingsor_domain::{Constellation, SignalCode, SignalSpec};
+use klingsor_domain::{Constellation, SatelliteId};
 
-use crate::WaveformSynthesisError;
-
-/// L1 C/A code assignment.
+/// L1 C/A code assignment expressed as a G2 delay in chips.
+///
+/// GPS and QZSS both define L1 C/A PRN codes by G2 delay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum L1CaAssignment {
-    GpsG2Taps { tap1: usize, tap2: usize },
-    G2Delay { delay_chips: usize },
+pub(crate) struct L1CaAssignment {
+    g2_delay_chips: usize,
 }
 
 impl L1CaAssignment {
-    pub(crate) fn for_signal_spec(spec: &SignalSpec) -> Result<Self, WaveformSynthesisError> {
-        if spec.code != SignalCode::L1CA {
-            return Err(WaveformSynthesisError::UnsupportedSignalCode { code: spec.code });
-        }
-
-        match spec.satellite.constellation {
-            Constellation::Gps => Self::for_gps_satellite_number(spec.satellite.number),
-            Constellation::Qzss => Self::for_qzss_satellite_number(spec.satellite.number),
-        }
-        .ok_or(WaveformSynthesisError::UnsupportedSignalAssignment {
-            constellation: spec.satellite.constellation,
-            satellite_number: spec.satellite.number,
-            code: spec.code,
-        })
-    }
-
-    pub(crate) fn for_gps_satellite_number(number: u16) -> Option<Self> {
-        let index = usize::from(number.checked_sub(1)?);
-        GPS_G2_TAPS
-            .get(index)
-            .map(|&(tap1, tap2)| Self::GpsG2Taps { tap1, tap2 })
-    }
-
-    fn for_qzss_satellite_number(number: u16) -> Option<Self> {
-        let prn = match number {
-            1..=10 => 192 + number,
-            193..=202 => number,
-            _ => return None,
+    /// Resolves the assignment for a satellite, or `None` if the PRN has no
+    /// L1 C/A assignment.
+    pub(crate) fn for_satellite(satellite: SatelliteId) -> Option<Self> {
+        let (first_prn, delays): (u16, &[usize]) = match satellite.constellation {
+            Constellation::Gps => (GPS_FIRST_PRN, &GPS_G2_DELAYS),
+            Constellation::Qzss => (QZSS_FIRST_PRN, &QZSS_G2_DELAYS),
         };
-        let index = usize::from(prn - 193);
-        QZSS_G2_DELAYS
-            .get(index)
-            .map(|&delay_chips| Self::G2Delay { delay_chips })
+        let index = satellite.number.checked_sub(first_prn)?;
+
+        delays
+            .get(usize::from(index))
+            .map(|&g2_delay_chips| Self { g2_delay_chips })
+    }
+
+    /// Returns the G2 delay in chips.
+    pub(crate) const fn g2_delay_chips(self) -> usize {
+        self.g2_delay_chips
     }
 }
 
-const GPS_G2_TAPS: [(usize, usize); 32] = [
-    (2, 6),
-    (3, 7),
-    (4, 8),
-    (5, 9),
-    (1, 9),
-    (2, 10),
-    (1, 8),
-    (2, 9),
-    (3, 10),
-    (2, 3),
-    (3, 4),
-    (5, 6),
-    (6, 7),
-    (7, 8),
-    (8, 9),
-    (9, 10),
-    (1, 4),
-    (2, 5),
-    (3, 6),
-    (4, 7),
-    (5, 8),
-    (6, 9),
-    (1, 3),
-    (4, 6),
-    (5, 7),
-    (6, 8),
-    (7, 9),
-    (8, 10),
-    (1, 6),
-    (2, 7),
-    (3, 8),
-    (4, 9),
+const GPS_FIRST_PRN: u16 = 1;
+
+/// IS-GPS-200 Table 3-Ia G2 delay in chips for PRN 1-32.
+const GPS_G2_DELAYS: [usize; 32] = [
+    5, 6, 7, 8, 17, 18, 139, 140, 141, 251, 252, 254, 255, 256, 257, 258, 469, 470, 471, 472, 473,
+    474, 509, 512, 513, 514, 515, 516, 859, 860, 861, 862,
 ];
 
+const QZSS_FIRST_PRN: u16 = 193;
+
+/// IS-QZSS-PNT G2 delay in chips for PRN 193-202.
 const QZSS_G2_DELAYS: [usize; 10] = [339, 208, 711, 189, 263, 537, 663, 942, 173, 900];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assignment(constellation: Constellation, number: u16) -> Option<L1CaAssignment> {
+        L1CaAssignment::for_satellite(SatelliteId::new(constellation, number))
+    }
+
+    #[test]
+    fn gps_assignment_accepts_prn_1_to_32_only() {
+        assert!(assignment(Constellation::Gps, 0).is_none());
+        assert!(assignment(Constellation::Gps, 1).is_some());
+        assert!(assignment(Constellation::Gps, 32).is_some());
+        assert!(assignment(Constellation::Gps, 33).is_none());
+    }
+
+    #[test]
+    fn qzss_assignment_accepts_prn_193_to_202_only() {
+        assert!(assignment(Constellation::Qzss, 192).is_none());
+        assert_eq!(
+            assignment(Constellation::Qzss, 193).map(L1CaAssignment::g2_delay_chips),
+            Some(339)
+        );
+        assert_eq!(
+            assignment(Constellation::Qzss, 202).map(L1CaAssignment::g2_delay_chips),
+            Some(900)
+        );
+        assert!(assignment(Constellation::Qzss, 203).is_none());
+    }
+
+    #[test]
+    fn qzss_assignment_rejects_rinex_satellite_numbers() {
+        for number in 1..=10 {
+            assert!(assignment(Constellation::Qzss, number).is_none());
+        }
+    }
+}

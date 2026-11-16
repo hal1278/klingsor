@@ -69,11 +69,12 @@ Default implementation order:
 
 1. Workspace and crate skeleton
 2. `klingsor-domain`
-3. `klingsor-waveform`
-4. `klingsor-engine`
-5. `klingsor-cli`
-6. crate-level tests and end-to-end tests
-7. documentation and examples review
+3. `klingsor-nav`
+4. `klingsor-waveform`
+5. `klingsor-engine`
+6. `klingsor-cli`
+7. crate-level tests and end-to-end tests
+8. documentation and examples review
 
 Do not skip ahead to higher-level crates before lower-level public surfaces compile and have tests.
 
@@ -84,6 +85,8 @@ Preserve the crate responsibilities in `docs/architecture/crate_mapping.md` and 
 Important boundaries:
 
 - `klingsor-domain` must not depend on internal crates.
+- `klingsor-nav` must depend only on `klingsor-domain` among internal crates.
+- `klingsor-nav` owns frames, time scales, Earth orientation, navigation data, broadcast ephemeris evaluation, and LNAV message generation.
 - `klingsor-waveform` must not depend on `klingsor-engine`.
 - `klingsor-engine` must not depend on `klingsor-cli`.
 - `klingsor-cli` owns user-facing config parsing and command wiring.

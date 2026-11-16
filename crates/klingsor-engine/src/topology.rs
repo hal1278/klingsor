@@ -1,7 +1,8 @@
 use klingsor_domain::SignalSpec;
 
 use crate::runtime::{
-    validate_runtime_signal_inventory, EngineError, RuntimeSignalEntry, RuntimeSignalId,
+    validate_runtime_signal_inventory, EngineError, RuntimeScenario, RuntimeSignalEntry,
+    RuntimeSignalId,
 };
 
 /// Provider-facing signal entry.
@@ -26,15 +27,26 @@ pub struct ProviderTopology {
 }
 
 impl ProviderTopology {
-    /// Builds provider topology from runtime signal inventory.
+    /// Builds provider topology from an unvalidated runtime signal inventory.
     pub fn from_runtime_signals(signals: &[RuntimeSignalEntry]) -> Result<Self, EngineError> {
         validate_runtime_signal_inventory(signals)?;
-        Ok(Self {
+        Ok(Self::from_validated_signals(signals))
+    }
+
+    /// Builds provider topology from a runtime scenario, whose inventory was
+    /// validated at scenario construction.
+    #[must_use]
+    pub fn from_runtime_scenario(scenario: &RuntimeScenario) -> Self {
+        Self::from_validated_signals(scenario.signals())
+    }
+
+    fn from_validated_signals(signals: &[RuntimeSignalEntry]) -> Self {
+        Self {
             signals: signals
                 .iter()
                 .map(|signal| ProviderSignalEntry::new(signal.id, signal.spec))
                 .collect(),
-        })
+        }
     }
 
     /// Returns the number of provider signals.

@@ -51,6 +51,47 @@ pub struct L1CaSynthesisInput {
 ```
 
 `WaveformSynthesizer` は run-level の `BlockSpec` と `RfChannelSpec` を保持する.
+
+## Code Synthesis Input Provider
+
+`CodeSynthesisInputProvider` は block ごとに code-specific synthesis input を供給する live object である.
+
+```rust
+impl CodeSynthesisInputProvider {
+    pub fn new(
+        signals: &[SignalSpec],
+        navigation_data: Option<&BroadcastNavigationData>,
+        start_time: GpstTime,
+        block_spec: BlockSpec,
+    ) -> anyhow::Result<Self>;
+
+    pub fn fill_block_inputs(
+        &mut self,
+        epoch: BlockEpoch,
+        out: &mut [CodeSynthesisInput],
+    ) -> anyhow::Result<()>;
+}
+```
+
+`signals` の順序は runtime signal inventory の dense order と一致する.
+`CodeSynthesisInputProvider` は `RuntimeSignalEntry` や `ProviderTopology` を受け取らない.
+
+どの signal にどの code-specific synthesis input が必要かは, construction 時に `CodeSynthesisInputProvider` 内で解決する.
+engine は `CodeSynthesisInputProvider` と input buffer を所有し, block ごとに呼ぶ.
+engine は code-specific synthesis input の内容を解釈しない.
+
+navigation message の内容, つまり LNAV subframe and word の生成は navigation data の責務である.
+`CodeSynthesisInputProvider` は navigation message bit を signal ごとの synthesis input へ対応付ける.
+`BroadcastNavigationData` は navigation data が定義する normalized broadcast navigation record の集合である.
+
+`navigation_data` が無い run は synthetic waveform test であり, data bit を固定した input を供給する.
+measurement-capable scenario では `navigation_data` を必須とする.
+
+`CodeSynthesisInputProvider` は block ごとに input を差し替えられる boundary である.
+将来の navigation message 差し替え, data bit error injection, interactive control は, この provider の variant として追加する.
+`WaveformSynthesizer` の API は変更しない.
+
+`CodeSynthesisInputProvider` は waveform synthesis を行わない.
 `out.len()` は `block_spec.block_samples` と一致しなければならない.
 一致しない場合は error とする.
 
@@ -90,6 +131,7 @@ sample type 可変性を public API 全体へ型パラメータとして持ち�
 - `SignalBlockStateProvider`
 - `RuntimeScenario`
 - `RuntimeSignalId` から dense index への mapping
+- `CodeSynthesisInputProvider`
 - provider-derived evolving per-signal state
 - RINEX Navigation file parser state
 
@@ -101,7 +143,7 @@ sample type 可変性を public API 全体へ型パラメータとして持ち�
 `SignalCode` ごとの差異は `WaveformSynthesizer` 内で dispatch する.
 
 engine は `SignalCode` ごとの synth implementation を直接 `match` しない.
-engine は `RuntimeSignalEntry` を分解し, `SignalSpec`, `SignalBlockState`, and code-specific synthesis input を `WaveformSynthesizer` へ渡す.
+engine は `RuntimeSignalEntry` を分解し, `SignalSpec`, `SignalBlockState`, and `CodeSynthesisInputProvider` が供給した code-specific synthesis input を `WaveformSynthesizer` へ渡す.
 engine は signal code ごとの waveform algorithm detail を直接実装しない.
 
 current scope の synthesis target は `SignalCode::L1CA` である.

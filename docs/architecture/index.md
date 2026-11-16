@@ -16,5 +16,6 @@
 - `models/state_model.md`: state model
 - `models/signal_synthesis_model.md`: signal synthesis model
 - `models/output_model.md`: output model
+- `models/frame_model.md`: coordinate frame and time scale model
 - `crate_mapping.md`: architecture model と crate 責務の対応
 - `../issues.md`: 未確定事項

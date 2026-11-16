@@ -21,9 +21,14 @@ name = "klingsor-engine"
 version = "0.1.0"
 dependencies = [
  "klingsor-domain",
+ "klingsor-nav",
  "klingsor-waveform",
  "num-complex",
 ]
+
+[[package]]
+name = "klingsor-nav"
+version = "0.1.0"
 
 [[package]]
 name = "klingsor-waveform"

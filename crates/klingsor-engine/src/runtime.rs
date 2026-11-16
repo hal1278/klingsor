@@ -2,7 +2,10 @@ use core::fmt;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use klingsor_domain::{BlockEpochError, BlockSpec, GpstDuration, GpstTime, SignalSpec};
+use klingsor_domain::{
+    BlockEpochError, BlockSpec, GpstDuration, GpstTime, RfChannelSpec, SignalSpec,
+};
+use klingsor_nav::EarthOrientationSpec;
 use klingsor_waveform::WaveformSynthesisError;
 
 use crate::output::OutputSpec;
@@ -44,7 +47,7 @@ impl RuntimeSignalEntry {
 }
 
 /// Validates runtime signal inventory invariants.
-pub fn validate_runtime_signal_inventory(
+pub(crate) fn validate_runtime_signal_inventory(
     signals: &[RuntimeSignalEntry],
 ) -> Result<(), EngineError> {
     let mut ids = HashSet::with_capacity(signals.len());
@@ -68,6 +71,8 @@ pub struct RuntimeScenario {
     start_time: GpstTime,
     duration: GpstDuration,
     block_spec: BlockSpec,
+    rf_channel: RfChannelSpec,
+    earth_orientation: EarthOrientationSpec,
     signals: Vec<RuntimeSignalEntry>,
     state_provider: SignalBlockStateProviderSpec,
     navigation_data: NavigationDataSpec,
@@ -77,10 +82,17 @@ pub struct RuntimeScenario {
 
 impl RuntimeScenario {
     /// Creates a runtime scenario and validates run-level invariants.
+    ///
+    /// The runtime signal inventory is validated here once; later consumers
+    /// such as provider topology rely on this validation.
+    // The arguments mirror the execution model's `RuntimeScenario` fields.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         start_time: GpstTime,
         duration: GpstDuration,
         block_spec: BlockSpec,
+        rf_channel: RfChannelSpec,
+        earth_orientation: EarthOrientationSpec,
         signals: Vec<RuntimeSignalEntry>,
         state_provider: SignalBlockStateProviderSpec,
         navigation_data: NavigationDataSpec,
@@ -93,6 +105,8 @@ impl RuntimeScenario {
             start_time,
             duration,
             block_spec,
+            rf_channel,
+            earth_orientation,
             signals,
             state_provider,
             navigation_data,
@@ -117,6 +131,18 @@ impl RuntimeScenario {
     #[must_use]
     pub const fn block_spec(&self) -> BlockSpec {
         self.block_spec
+    }
+
+    /// Returns the run-level RF channel.
+    #[must_use]
+    pub const fn rf_channel(&self) -> RfChannelSpec {
+        self.rf_channel
+    }
+
+    /// Returns the Earth orientation model used in this run.
+    #[must_use]
+    pub const fn earth_orientation(&self) -> EarthOrientationSpec {
+        self.earth_orientation
     }
 
     /// Returns the runtime signal inventory in deterministic dense order.
@@ -451,6 +477,7 @@ impl std::error::Error for EngineError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use klingsor_nav::EarthOrientationSpec;
     use std::path::PathBuf;
 
     use klingsor_domain::{
@@ -474,6 +501,11 @@ mod tests {
         BlockSpec::new(SampleRateHz::new(1_000).unwrap(), 10).unwrap()
     }
 
+    /// LO 10 kHz below GPS L1, keeping the IF well inside the Nyquist range.
+    fn rf_channel() -> klingsor_domain::RfChannelSpec {
+        klingsor_domain::RfChannelSpec::new(1_575_420_000.0 - 10_000.0).unwrap()
+    }
+
     fn start_time() -> GpstTime {
         GpstTime::from_nanoseconds_since_epoch(123_456_789)
     }
@@ -483,7 +515,12 @@ mod tests {
     }
 
     fn state(amplitude: f32) -> SignalBlockState {
-        SignalBlockState::new(0.0, 0.0, 0.0, amplitude)
+        SignalBlockState {
+            doppler_hz: 0.0,
+            code_phase_chips: 0.0,
+            carrier_phase_cycles: 0.0,
+            amplitude,
+        }
     }
 
     fn signals() -> Vec<RuntimeSignalEntry> {
@@ -528,6 +565,8 @@ mod tests {
             start_time,
             duration,
             block_spec,
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
             signals.clone(),
             state_provider.clone(),
             navigation_data.clone(),
@@ -554,6 +593,8 @@ mod tests {
             start_time(),
             duration_for_samples(10),
             block_spec(),
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
             navigation_data.clone(),
@@ -643,6 +684,8 @@ mod tests {
             start_time(),
             duration_for_samples(10),
             block_spec(),
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
             vec![
                 RuntimeSignalEntry::new(RuntimeSignalId::new(7), signal(1)),
                 RuntimeSignalEntry::new(RuntimeSignalId::new(7), signal(2)),
@@ -667,6 +710,8 @@ mod tests {
             start_time(),
             duration_for_samples(10),
             block_spec(),
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
             vec![
                 RuntimeSignalEntry::new(RuntimeSignalId::new(1), duplicate_spec),
                 RuntimeSignalEntry::new(RuntimeSignalId::new(2), duplicate_spec),
@@ -692,6 +737,8 @@ mod tests {
             start_time(),
             duration,
             block_spec,
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
             navigation_data(),
@@ -714,6 +761,8 @@ mod tests {
             start_time(),
             duration,
             block_spec(),
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
             navigation_data(),
@@ -734,6 +783,8 @@ mod tests {
             start_time(),
             duration,
             block_spec(),
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
             navigation_data(),
@@ -755,6 +806,8 @@ mod tests {
             start_time(),
             duration_for_samples(15),
             block_spec(),
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
             navigation_data(),
@@ -776,6 +829,8 @@ mod tests {
             start_time(),
             duration_for_samples(10),
             block_spec(),
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
             navigation_data(),
@@ -793,6 +848,8 @@ mod tests {
             start_time(),
             duration_for_samples(30),
             block_spec(),
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
             navigation_data(),
@@ -813,6 +870,8 @@ mod tests {
             start_time(),
             duration_for_samples(10),
             block_spec(),
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
             signals(),
             provider_with_missing_state,
             navigation_data(),
@@ -843,6 +902,8 @@ mod tests {
             start_time(),
             duration_for_samples(10),
             block_spec(),
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
             navigation_data(),
@@ -853,6 +914,8 @@ mod tests {
             start_time(),
             duration_for_samples(10),
             block_spec(),
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
             navigation_data(),

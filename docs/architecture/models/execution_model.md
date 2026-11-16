@@ -110,6 +110,7 @@ pub struct RuntimeScenario {
     pub duration: GpstDuration,
     pub block_spec: BlockSpec,
     pub rf_channel: RfChannelSpec,
+    pub earth_orientation: EarthOrientationSpec,
     pub signals: Vec<RuntimeSignalEntry>,
     pub state_provider: SignalBlockStateProviderSpec,
     pub navigation_data: NavigationDataSpec,
@@ -121,6 +122,9 @@ pub struct RuntimeScenario {
 `RuntimeScenario.duration` は run duration を表す.
 duration validation は `BlockSpec` と同じ discrete sample grid を基準に行う.
 block time は `start_time`, `BlockSpec`, and `BlockEpoch.first_sample_index` から導出する.
+
+`RuntimeScenario.earth_orientation` は run 内で使う Earth orientation model である.
+意味は frame model が定義する.
 
 `RuntimeScenario.signals` は `RuntimeSignalId` 採番済みの runtime signal inventory である.
 その順序は deterministic order として確定する.
@@ -154,8 +158,8 @@ block ごとの data flow は次の順序を持つ.
 
 1. engine が `BlockEpoch` を進める.
 2. `SignalBlockStateProvider` が block の `SignalBlockState` を供給する.
-3. engine が block time and signal identity に対応する code-specific synthesis input を解決する.
-4. engine が `RuntimeSignalEntry.spec`, 対応する `SignalBlockState`, and code-specific synthesis input を `WaveformSynthesizer` に渡す.
+3. `CodeSynthesisInputProvider` が block の code-specific synthesis input を dense order で供給する.
+4. engine が `RuntimeSignalEntry.spec`, 対応する `SignalBlockState`, and 対応する code-specific synthesis input を `WaveformSynthesizer` に渡す.
 5. `WaveformSynthesizer` が signal ごとの IQ block を生成する.
 6. engine が複数 signal を composite IQ block へ合成する.
 7. engine が effects を適用する.
@@ -163,6 +167,7 @@ block ごとの data flow は次の順序を持つ.
 9. observe boundary が block-level event または snapshot を発行する.
 
 engine は signal code ごとの waveform algorithm detail を知らない.
+engine は code-specific synthesis input の内容を解釈しない.
 engine は LNAV bit layout を direct block-loop logic として実装しない.
 engine は config file を hot path で解釈しない.
 

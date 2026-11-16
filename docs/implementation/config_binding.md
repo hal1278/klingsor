@@ -22,6 +22,8 @@ block:
 rf_channel:
   lo_frequency_hz: 1575420000
 
+earth_orientation: rotation_only
+
 receiver:
   frame: ecef
   position_m: [0.0, 0.0, 0.0]
@@ -64,6 +66,7 @@ effects:
 - `SignalConfig`
 - `BlockConfig`
 - `RfChannelConfig`
+- `EarthOrientationConfig`
 - `ReceiverConfig`
 - `NavigationConfig`
 - `SignalBlockStateProviderConfig`
@@ -88,6 +91,7 @@ config field mapping は次である.
 | `sample_rate` | `BlockSpec.sample_rate_hz` |
 | `block.samples` | `BlockSpec.block_samples` |
 | `rf_channel.lo_frequency_hz` | `RfChannelSpec.lo_frequency_hz` |
+| `earth_orientation: rotation_only` | `EarthOrientationSpec::RotationOnly` |
 | `receiver` | `ReceiverSpec` |
 | `navigation.rinex_nav` | `NavigationSourceSpec::RinexNav` |
 | `navigation.messages` | navigation message filter |
@@ -168,6 +172,17 @@ validation rules は次である.
 
 first implementation may reject moving receivers, non-zero receiver clock drift, unsupported RINEX versions, unsupported navigation message types, unhealthy satellites, and constellations other than GPS/QZSS.
 rejection must be explicit.
+
+## Earth Orientation Validation
+
+`earth_orientation` は required である.
+省略は validation error とし, default value を補完しない.
+
+current scope で受け付ける値は `rotation_only` だけである.
+意味は `../architecture/models/frame_model.md` に従う.
+
+`receiver.frame` は boundary frame の指定であり, `earth_orientation` とは別の key である.
+current scope で受け付ける `receiver.frame` は `ecef` だけである.
 
 ## RF Channel Validation
 

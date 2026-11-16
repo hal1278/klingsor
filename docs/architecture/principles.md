@@ -18,6 +18,7 @@
 - output の責務分離
 - block-based execution
 - scenario time, receiver coordinate, and broadcast navigation source
+- canonical coordinate frame
 - hot path の単純性
 - current non-goals
 
@@ -144,6 +145,10 @@ minimum scope は次である.
 
 scenario start time は navigation message timing, ephemeris selection, and block time derivation の source of truth である.
 receiver coordinate は code phase, carrier phase, Doppler, and visibility calculation の input である.
+
+simulation 内部の canonical frame は地心慣性系とする.
+ECEF は broadcast ephemeris, fixed receiver coordinate, environment, and reference validation の boundary representation とする.
+frame and time scale の詳細は frame model が定義する.
 RINEX Navigation file は broadcast ephemeris and clock parameters の source であり, raw navigation bit stream そのものとして扱わない.
 
 broadcast navigation source から receive state を計算する責務は provider family に置く.

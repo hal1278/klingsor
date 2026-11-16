@@ -100,7 +100,8 @@ pub struct BroadcastEphemerisProviderSpec {
 }
 
 pub struct ReceiverSpec {
-    // Fixed receiver coordinate representation is defined by implementation.
+    // Fixed receiver coordinate in the `Ecef` boundary frame.
+    // Field representation is defined by implementation.
 }
 
 pub enum NavigationSourceSpec {
@@ -125,6 +126,7 @@ pub struct RinexNavSourceSpec {
 - `BroadcastEphemerisProviderSpec`
 - scenario start time
 - `BlockSpec`
+- `EarthOrientationSpec`
 
 この provider は次を計算してよい.
 
@@ -136,6 +138,9 @@ pub struct RinexNavSourceSpec {
 - code phase
 - carrier phase
 - amplitude
+
+geometric range and range rate は frame model の geometry computation に従い, canonical frame `Inertial` で計算する.
+`ReceiverSpec` の `Ecef` coordinate は frame model の Earth orientation で `Inertial` へ変換する.
 
 この provider は waveform synthesis を行わない.
 この provider は LNAV word layout や data bit modulation を所有しない.

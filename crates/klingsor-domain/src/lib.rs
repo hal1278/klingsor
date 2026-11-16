@@ -5,11 +5,13 @@
 //! provider implementations, output, or CLI configuration.
 
 mod block;
+mod rf_channel;
 mod signal;
 mod time;
 
 pub use block::{
     BlockEpoch, BlockEpochError, BlockSpec, BlockSpecError, SampleRateHz, SampleRateHzError,
 };
+pub use rf_channel::{RfChannelSpec, RfChannelSpecError};
 pub use signal::{Constellation, SatelliteId, SignalBlockState, SignalCode, SignalSpec};
 pub use time::{GpstDuration, GpstTime};

@@ -9,8 +9,8 @@ architecture concept の意味は `../architecture/` が定義する.
 
 implementation は次を満たす.
 
-1. workspace member が `klingsor-domain`, `klingsor-waveform`, `klingsor-engine`, `klingsor-cli` である.
-2. `klingsor-domain` が internal crate に依存しない.
+1. workspace member が `klingsor-domain`, `klingsor-nav`, `klingsor-waveform`, `klingsor-engine`, `klingsor-cli` である.
+2. `klingsor-domain` が internal crate に依存せず, `klingsor-nav` が `klingsor-domain` 以外の internal crate に依存しない.
 3. `klingsor-waveform` が `klingsor-engine` に依存しない.
 4. `klingsor-engine` が `klingsor-cli` に依存しない.
 5. `FileConfig` から `RuntimeScenario` を構築できる.
@@ -37,6 +37,9 @@ implementation は次を満たす.
 26. `SatelliteId.number` が PRN number であり, QZSS は PRN 193 から 202 である.
 27. RINEX Navigation 3.0x と 4.0x の GPS/QZSS LNAV record を受け付ける.
 28. MRTKLIB が workspace crate の build dependency や runtime dependency にならない.
+29. geometry computation が canonical frame `Inertial` で行われ, frame 間変換が Earth orientation に集約される.
+30. `RotationOnly` の run が inertial-native input を validation error にする.
+31. engine が code-specific synthesis input の内容を解釈しない.
 
 ## `klingsor-domain` Tests
 
@@ -49,6 +52,21 @@ minimum tests は次である.
 - `SignalSpec` が QZSS L1 C/A を表現できる.
 - `RfChannelSpec` が non-finite, zero, negative の LO frequency を拒否する.
 - `SignalBlockState` が signal-code-specific field を持たない.
+
+## `klingsor-nav` Tests
+
+minimum tests は次である.
+
+- `RotationOnly` で基準 epoch の `Ecef` と `Inertial` が一致する.
+- `Ecef` から `Inertial` へ変換して戻した position and velocity が元の値と一致する.
+- `Ecef` で静止した point の `Inertial` velocity が Earth rotation による速度と一致する.
+- light-time equation の解が transmission time と reception time の差を range / c と整合させる.
+- geometric range and range rate が MRTKLIB 由来の値と記録した許容誤差内で一致する.
+- RINEX Navigation 3.04 fixture と 4.01 fixture の GPS/QZSS LNAV record が同じ normalized record になる.
+- normalized RINEX Navigation record が MRTKLIB 由来 fixture と一致する.
+- RINEX satellite id `Jnn` が PRN `192 + nn` へ変換される.
+- unsupported RINEX Navigation version が explicit error になる.
+- satellite position and clock が MRTKLIB `eph2pos` 由来 fixture と `Ecef` で一致する.
 
 ## `klingsor-waveform` Tests
 
@@ -64,6 +82,8 @@ minimum tests は次である.
 - `WaveformSynthesizer::synthesize_block` が不正な output buffer length を拒否する.
 - fresh `WaveformSynthesizer` と reused `WaveformSynthesizer` が同じ input に対して同じ output を生成する.
 - `klingsor-waveform` public API が `RuntimeSignalEntry` を要求しない.
+- `CodeSynthesisInputProvider` が `signals` の dense order で input を供給する.
+- navigation data が無い `CodeSynthesisInputProvider` が data bit を固定した input を供給する.
 
 ## `klingsor-engine` Tests
 
@@ -75,12 +95,7 @@ minimum tests は次である.
 - explicit initial state extra entry が validation error になる.
 - explicit initial state duplicate entry が validation error になる.
 - provider output buffer length mismatch が error になる.
-- engine block loop が `SignalSpec` と `SignalBlockState` で `WaveformSynthesizer` を呼ぶ.
-- RINEX Navigation 3.04 fixture と 4.01 fixture の GPS/QZSS LNAV record が同じ normalized record になる.
-- normalized RINEX Navigation record が MRTKLIB 由来 fixture と一致する.
-- RINEX satellite id `Jnn` が PRN `192 + nn` へ変換される.
-- unsupported RINEX Navigation version が explicit error になる.
-- satellite position and clock が MRTKLIB `eph2pos` 由来 fixture と一致する.
+- engine block loop が `SignalSpec`, `SignalBlockState`, and code-specific synthesis input で `WaveformSynthesizer` を呼ぶ.
 - `BroadcastEphemeris` provider が missing RINEX Navigation record を拒否する.
 - `BroadcastEphemeris` provider が supported signal に対して finite `SignalBlockState` を供給する.
 - AWGN off path が deterministic である.
@@ -103,6 +118,7 @@ minimum tests は次である.
 - duplicate explicit initial state に対して `validate` が失敗する.
 - non-integer または zero の `sample_rate` に対して `validate` が失敗する.
 - `rf_channel.lo_frequency_hz` の省略に対して `validate` が失敗する.
+- `earth_orientation` の省略に対して `validate` が失敗する.
 - IF frequency が Nyquist range 外になる `rf_channel.lo_frequency_hz` に対して `validate` が失敗する.
 - QZSS の `satellite: 1` に対して `validate` が失敗する.
 - `output.packet_samples` が `N * BlockSpec.block_samples` でない場合に `validate` が失敗する.

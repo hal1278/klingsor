@@ -12,18 +12,19 @@ implementation は次の順に進める.
 
 1. Workspace と crate skeleton を確定する.
 2. `klingsor-domain` の shared value type を実装する.
-3. `klingsor-waveform` の L1 C/A synthesis path を実装する.
-4. `klingsor-engine` の runtime assembly と direct runtime execution を実装する.
-5. `klingsor-cli` の config binding と command surface を実装する.
-6. crate-level tests と end-to-end tests を整える.
-7. documentation と examples を実装結果に合わせて確認する.
+3. `klingsor-nav` の frame, time scale, navigation data を実装する.
+4. `klingsor-waveform` の L1 C/A synthesis path を実装する.
+5. `klingsor-engine` の runtime assembly と direct runtime execution を実装する.
+6. `klingsor-cli` の config binding と command surface を実装する.
+7. crate-level tests と end-to-end tests を整える.
+8. documentation と examples を実装結果に合わせて確認する.
 
 この順序は dependency direction に従う.
 上位 crate は下位 crate の public surface が成立してから実装する.
 
 ## Step 1: Workspace And Skeleton
 
-workspace member は `klingsor-domain`, `klingsor-waveform`, `klingsor-engine`, `klingsor-cli` とする.
+workspace member は `klingsor-domain`, `klingsor-nav`, `klingsor-waveform`, `klingsor-engine`, `klingsor-cli` とする.
 
 最初に package name, crate directory, dependency direction, test target の skeleton を確定する.
 
@@ -31,6 +32,7 @@ workspace member は `klingsor-domain`, `klingsor-waveform`, `klingsor-engine`, 
 
 - package name が crate mapping と一致する.
 - `klingsor-domain` が他 internal crate に依存しない.
+- `klingsor-nav` が `klingsor-waveform` と `klingsor-engine` に依存しない.
 - `klingsor-waveform` が `klingsor-engine` に依存しない.
 - `klingsor-engine` が `klingsor-cli` に依存しない.
 - workspace-level build が crate skeleton の状態で通る.
@@ -56,7 +58,21 @@ workspace member は `klingsor-domain`, `klingsor-waveform`, `klingsor-engine`, 
 - `SatelliteId.number` が PRN number として扱われる.
 - `SignalBlockState` が signal-code-specific field を持たない.
 
-## Step 3: `klingsor-waveform`
+## Step 3: `klingsor-nav`
+
+`klingsor-nav` では frame model と navigation data を実装する.
+
+この step の完了条件:
+
+- position and velocity が frame を型で区別する.
+- `EarthOrientationSpec::RotationOnly` で `Ecef` と `Inertial` を相互変換でき, 基準 epoch で両者が一致する.
+- `Ecef` から `Inertial` へ変換して戻した値が元の値と一致する.
+- light-time equation を `Inertial` で解き, geometric range and range rate を求められる.
+- RINEX Navigation 3.0x と 4.0x の GPS/QZSS LNAV record を同じ normalized broadcast navigation record へ変換できる.
+- satellite position and clock が MRTKLIB 由来 fixture と `Ecef` で一致する.
+- 生成した LNAV subframe が MRTKLIB `decode_word` と `decode_frame` の round-trip validation を通る.
+
+## Step 4: `klingsor-waveform`
 
 `klingsor-waveform` では `WaveformSynthesizer` と L1 C/A synthesis path を実装する.
 
@@ -65,13 +81,15 @@ workspace member は `klingsor-domain`, `klingsor-waveform`, `klingsor-engine`, 
 - `WaveformSynthesizer::new(block_spec, rf_channel)` が run-level `BlockSpec` と `RfChannelSpec` を保持する.
 - carrier frequency が `nominal signal frequency - lo_frequency_hz + doppler_hz` で合成される.
 - Nyquist range 外の carrier frequency が synthesis error になる.
-- `WaveformSynthesizer::synthesize_block(...)` が `SignalSpec` と `SignalBlockState` だけを受け取る.
+- `WaveformSynthesizer::synthesize_block(...)` が `SignalSpec`, `SignalBlockState`, and code-specific synthesis input だけを受け取る.
+- `CodeSynthesisInputProvider` が dense order で code-specific synthesis input を供給する.
+- GPS/QZSS L1 C/A LNAV data bit simulation ができる.
 - `out.len()` が `BlockSpec.block_samples` と異なる場合は error になる.
 - GPS/QZSS L1 C/A assignment の差異が `klingsor-waveform` 内に閉じる.
 - QZSS L1 C/A assignment が PRN 193 から 202 だけを受け付ける.
 - `data_bit` が generic `SignalBlockState` に入らない.
 
-## Step 4: `klingsor-engine`
+## Step 5: `klingsor-engine`
 
 `klingsor-engine` では runtime inventory, provider construction, block loop, effects, output, observe を実装する.
 
@@ -83,18 +101,15 @@ workspace member は `klingsor-domain`, `klingsor-waveform`, `klingsor-engine`, 
 - provider output の dense order が `ProviderTopology.signals` の order と一致する.
 - `WaveformSynthesizer` が engine run ごとに生成され, run 中に再利用される.
 - output runner boundary が `BlockLoopState` と codec/packetization/transport を分離する.
-- RINEX Navigation 3.0x と 4.0x の GPS/QZSS LNAV record を同じ normalized broadcast navigation record へ変換できる.
 - scenario start time, fixed receiver coordinate, and RINEX Navigation source から `BroadcastEphemeris` provider を構築できる.
-- satellite position and clock が MRTKLIB 由来 fixture と一致する.
-- GPS/QZSS L1 C/A LNAV data bit simulation ができる.
-- 生成した LNAV subframe が MRTKLIB `decode_word` と `decode_frame` の round-trip validation を通る.
+- engine block loop が `CodeSynthesisInputProvider` の input の内容を解釈せずに `WaveformSynthesizer` へ渡す.
 - file transport と `PocketSdrInt8x2` codec で no-AWGN minimum scenario を direct runtime execution できる.
 - PocketSDR `.tag` sidecar を file output artifact として生成できる.
 - `.tag` の `F_LO` が `RfChannelSpec.lo_frequency_hz` と一致する.
 - AWGN を使う場合, deterministic contract を満たす.
 - observe は block-level event または snapshot のみを出す.
 
-### Step 4 decision order
+### Step 5 decision order
 
 output-backed runtime execution に入る前の decision order は次とする.
 
@@ -105,7 +120,7 @@ output-backed runtime execution に入る前の decision order は次とする.
 5. no-AWGN 1CH PocketSDR file output を最初の output-backed scenario とする.
 6. AWGN, observe, realtime stream, and RF TX は first PocketSDR file compatibility validation の後に扱う.
 
-## Step 5: `klingsor-cli`
+## Step 6: `klingsor-cli`
 
 `klingsor-cli` では user-facing config を load, validate, normalize し, `RuntimeScenario` を構築する.
 
@@ -124,7 +139,7 @@ command surface は少なくとも次を持つ.
 - `ProviderTopology` を構築できる.
 - `RuntimeScenario` を engine に渡して実行できる.
 
-## Step 6: Tests
+## Step 7: Tests
 
 crate-level tests と end-to-end tests を整える.
 
@@ -145,7 +160,7 @@ reference validation は `runtime_binding.md` の Reference Implementation Valid
 MRTKLIB 由来の fixture は `cargo test` で比較できる形で保存する.
 MRTKLIB を必要とする round-trip validation は `tools/` 配下の validation tool として `cargo test` から分離する.
 
-## Step 7: Documentation And Examples
+## Step 8: Documentation And Examples
 
 implementation によって public behavior が変わる場合は, 対応する documentation と examples を同じ変更単位で確認する.
 

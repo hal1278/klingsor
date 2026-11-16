@@ -1,5 +1,5 @@
-use num_complex::Complex32;
 use klingsor_domain::BlockSpec;
+use num_complex::Complex32;
 
 use crate::runtime::{EngineError, RuntimeScenario};
 
@@ -64,6 +64,7 @@ impl OutputRunnerState {
 
 #[cfg(test)]
 mod tests {
+    use klingsor_nav::EarthOrientationSpec;
     use std::path::PathBuf;
 
     use klingsor_domain::{
@@ -80,6 +81,11 @@ mod tests {
 
     fn block_spec() -> BlockSpec {
         BlockSpec::new(SampleRateHz::new(4_092_000).unwrap(), 32).unwrap()
+    }
+
+    /// LO 10 kHz below GPS L1, keeping the IF well inside the Nyquist range.
+    fn rf_channel() -> klingsor_domain::RfChannelSpec {
+        klingsor_domain::RfChannelSpec::new(1_575_420_000.0 - 10_000.0).unwrap()
     }
 
     fn output_with_file_path(path: &str) -> OutputSpec {
@@ -100,7 +106,12 @@ mod tests {
     }
 
     fn state(amplitude: f32) -> SignalBlockState {
-        SignalBlockState::new(0.0, 0.0, 0.0, amplitude)
+        SignalBlockState {
+            doppler_hz: 0.0,
+            code_phase_chips: 0.0,
+            carrier_phase_cycles: 0.0,
+            amplitude,
+        }
     }
 
     fn explicit_state_provider_spec() -> SignalBlockStateProviderSpec {
@@ -114,6 +125,8 @@ mod tests {
             GpstTime::from_nanoseconds_since_epoch(123_456_789),
             GpstDuration::from_nanoseconds(8_000_000),
             block_spec(),
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
             vec![RuntimeSignalEntry::new(
                 RuntimeSignalId::new(1),
                 gps_signal(1),

@@ -9,6 +9,7 @@
 workspace member は次の crate で構成する.
 
 - `klingsor-domain`
+- `klingsor-nav`
 - `klingsor-waveform`
 - `klingsor-engine`
 - `klingsor-cli`
@@ -21,13 +22,19 @@ crate dependency は次の方向に限定する.
 klingsor-cli
   ├─ klingsor-engine
   ├─ klingsor-waveform
+  ├─ klingsor-nav
   └─ klingsor-domain
 
 klingsor-engine
   ├─ klingsor-waveform
+  ├─ klingsor-nav
   └─ klingsor-domain
 
 klingsor-waveform
+  ├─ klingsor-nav
+  └─ klingsor-domain
+
+klingsor-nav
   └─ klingsor-domain
 
 klingsor-domain
@@ -35,6 +42,7 @@ klingsor-domain
 ```
 
 `klingsor-domain` は最下層である.
+`klingsor-nav` は `klingsor-waveform` と `klingsor-engine` に依存しない.
 `klingsor-waveform` は `klingsor-engine` に依存しない.
 `klingsor-engine` は `klingsor-cli` に依存しない.
 
@@ -43,6 +51,7 @@ klingsor-domain
 | crate | 主な責務 | 主な architecture model |
 | --- | --- | --- |
 | `klingsor-domain` | shared value model, identity, block/time value, generic state value | domain model, execution model の block value, state model の `SignalBlockState` |
+| `klingsor-nav` | coordinate frame, time scale, Earth orientation, navigation source normalization, broadcast ephemeris evaluation, navigation message generation | frame model, navigation data |
 | `klingsor-waveform` | ideal waveform synthesis, signal code dispatch, nominal signal parameter lookup | signal synthesis model |
 | `klingsor-engine` | run loop, runtime inventory, dense layout, provider construction, provider execution, signal composition, effects, output, observe | execution model, state model, output model |
 | `klingsor-cli` | CLI parsing, config load, validation, normalization, engine startup | config/runtime binding surface |
@@ -67,6 +76,25 @@ klingsor-domain
 
 `klingsor-domain` は provider, waveform implementation, engine runtime object, output backend, CLI config shape を所有しない.
 
+## `klingsor-nav`
+
+`klingsor-nav` は provider と signal synthesis が共有する navigation data と geometry を担当する.
+
+`klingsor-nav` に置く概念は次である.
+
+- `Inertial`, `Ecef` などの frame-tagged position and velocity
+- `EarthOrientationSpec` and frame conversion
+- GPST から他 time scale への変換
+- light-time equation and geometry computation
+- RINEX Navigation parsing and normalization
+- `BroadcastNavigationData` and normalized broadcast navigation record
+- broadcast ephemeris evaluation, つまり satellite position, velocity, and clock
+- LNAV subframe and word generation
+
+`klingsor-nav` は provider, `WaveformSynthesizer`, runtime signal inventory, output, CLI config shape を所有しない.
+`klingsor-nav` は `SignalBlockState` を生成しない.
+`SignalBlockState` への変換は provider の責務である.
+
 ## `klingsor-waveform`
 
 `klingsor-waveform` は ideal waveform synthesis を担当する.
@@ -79,6 +107,7 @@ klingsor-domain
 - signal code dispatch
 - GPS/QZSS assignment handling
 - nominal signal parameter catalog / lookup
+- `CodeSynthesisInputProvider`
 
 `klingsor-waveform` は `RuntimeScenario`, `RuntimeSignalEntry`, `ProviderTopology`, `SignalBlockStateProvider`, CLI config shape, output backend を所有しない.
 

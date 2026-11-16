@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/klingsor-domain",
+    "crates/klingsor-nav",
     "crates/klingsor-waveform",
     "crates/klingsor-engine",
     "crates/klingsor-cli",
@@ -15,4 +16,5 @@ publish = false
 [workspace.dependencies]
 num-complex = "0.4.6"
 klingsor-domain = { path = "crates/klingsor-domain" }
+klingsor-nav = { path = "crates/klingsor-nav" }
 klingsor-waveform = { path = "crates/klingsor-waveform" }

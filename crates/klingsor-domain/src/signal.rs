@@ -48,30 +48,14 @@ impl SignalSpec {
 }
 
 /// Generic block-granularity receive state for one signal.
-#[derive(Debug, Clone, Copy, PartialEq)]
+///
+/// The default value is an all-zero state, which contributes no signal.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct SignalBlockState {
     pub doppler_hz: f64,
     pub code_phase_chips: f64,
     pub carrier_phase_cycles: f64,
     pub amplitude: f32,
-}
-
-impl SignalBlockState {
-    /// Creates generic signal block state.
-    #[must_use]
-    pub const fn new(
-        doppler_hz: f64,
-        code_phase_chips: f64,
-        carrier_phase_cycles: f64,
-        amplitude: f32,
-    ) -> Self {
-        Self {
-            doppler_hz,
-            code_phase_chips,
-            carrier_phase_cycles,
-            amplitude,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -89,16 +73,21 @@ mod tests {
 
     #[test]
     fn signal_spec_represents_qzss_l1ca() {
-        let spec = SignalSpec::new(SatelliteId::new(Constellation::Qzss, 1), SignalCode::L1CA);
+        let spec = SignalSpec::new(SatelliteId::new(Constellation::Qzss, 193), SignalCode::L1CA);
 
         assert_eq!(spec.satellite.constellation, Constellation::Qzss);
-        assert_eq!(spec.satellite.number, 1);
+        assert_eq!(spec.satellite.number, 193);
         assert_eq!(spec.code, SignalCode::L1CA);
     }
 
     #[test]
     fn signal_block_state_contains_only_generic_non_signal_code_specific_fields() {
-        let state = SignalBlockState::new(125.0, 42.5, 0.25, 0.75);
+        let state = SignalBlockState {
+            doppler_hz: 125.0,
+            code_phase_chips: 42.5,
+            carrier_phase_cycles: 0.25,
+            amplitude: 0.75,
+        };
 
         assert_eq!(state.doppler_hz, 125.0);
         assert_eq!(state.code_phase_chips, 42.5);

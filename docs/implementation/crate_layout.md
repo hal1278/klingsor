@@ -11,6 +11,7 @@ workspace member は次の path に置く.
 
 ```text
 crates/klingsor-domain
+crates/klingsor-nav
 crates/klingsor-waveform
 crates/klingsor-engine
 crates/klingsor-cli
@@ -43,6 +44,37 @@ module responsibility は次である.
 
 `klingsor-domain` は provider implementation, waveform implementation, runtime orchestration, output backend, CLI config type を置かない.
 
+## `klingsor-nav`
+
+`klingsor-nav` の file layout は次とする.
+
+```text
+crates/klingsor-nav/
+  Cargo.toml
+  src/
+    lib.rs
+    frame.rs
+    earth_orientation.rs
+    time_scale.rs
+    geometry.rs
+    rinex.rs
+    broadcast.rs
+    lnav.rs
+```
+
+module responsibility は次である.
+
+- `frame.rs`: `Inertial`, `Ecef` など frame-tagged position and velocity
+- `earth_orientation.rs`: `EarthOrientationSpec` and frame conversion
+- `time_scale.rs`: GPST から他 time scale への変換
+- `geometry.rs`: light-time equation, geometric range, and range rate
+- `rinex.rs`: RINEX Navigation parsing and normalization
+- `broadcast.rs`: `BroadcastNavigationData`, normalized broadcast navigation record, broadcast ephemeris evaluation
+- `lnav.rs`: LNAV subframe and word generation
+- `lib.rs`: public re-export と crate-level documentation
+
+frame 間変換は `earth_orientation.rs` だけが実装する.
+
 ## `klingsor-waveform`
 
 `klingsor-waveform` の file layout は次とする.
@@ -53,6 +85,7 @@ crates/klingsor-waveform/
   src/
     lib.rs
     catalog.rs
+    input_provider.rs
     l1ca/
       mod.rs
       assignment.rs
@@ -64,6 +97,7 @@ module responsibility は次である.
 
 - `lib.rs`: `WaveformSynthesizer` の public surface
 - `catalog.rs`: nominal signal parameter lookup
+- `input_provider.rs`: `CodeSynthesisInputProvider`
 - `l1ca/assignment.rs`: GPS/QZSS L1 C/A assignment
 - `l1ca/code.rs`: C/A code generation
 - `l1ca/synth.rs`: L1 C/A block synthesis

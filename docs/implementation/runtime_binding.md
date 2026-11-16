@@ -14,17 +14,18 @@ runtime assembly order は次である.
 1. scenario start time を構築する.
 2. `BlockSpec` を構築する.
 3. `RfChannelSpec` を構築する.
-4. receiver coordinate を normalize する.
-5. RINEX Navigation source を normalize する.
-6. `SignalConfig` を `SignalSpec` へ normalize する.
-7. configured signal ごとに IF frequency が Nyquist range 内であることを検査する.
-8. deterministic order で `RuntimeSignalId` を採番する.
-9. `RuntimeSignalEntry` の vector を構築する.
-10. `SignalBlockStateProviderSpec` を構築する.
-11. navigation data bit generation spec を構築する.
-12. `OutputSpec` を構築する.
-13. effects parameter を runtime parameter として構築する.
-14. `RuntimeScenario` を構築する.
+4. `EarthOrientationSpec` を構築する.
+5. receiver coordinate を normalize する.
+6. RINEX Navigation source を normalize する.
+7. `SignalConfig` を `SignalSpec` へ normalize する.
+8. configured signal ごとに IF frequency が Nyquist range 内であることを検査する.
+9. deterministic order で `RuntimeSignalId` を採番する.
+10. `RuntimeSignalEntry` の vector を構築する.
+11. `SignalBlockStateProviderSpec` を構築する.
+12. navigation data bit generation spec を構築する.
+13. `OutputSpec` を構築する.
+14. effects parameter を runtime parameter として構築する.
+15. `RuntimeScenario` を構築する.
 
 `RuntimeSignalEntry` は current mutable state を持たない.
 explicit initial state は `ExplicitProviderSpec` にだけ置く.
@@ -32,6 +33,9 @@ explicit initial state は `ExplicitProviderSpec` にだけ置く.
 ## Provider Construction
 
 engine run start 時に `RuntimeScenario.signals` から `ProviderTopology` を構築する.
+
+runtime signal inventory の uniqueness validation は `RuntimeScenario` construction で 1 回だけ行う.
+`ProviderTopology` は validated inventory から構築し, 再検証しない.
 
 `ProviderTopology.signals` は runtime signal inventory と同じ deterministic order を持つ.
 
@@ -57,6 +61,16 @@ semantic identity として外へ出さない.
 
 unsupported constellation, unsupported signal code, missing broadcast navigation record, unhealthy satellite policy violation, and non-finite navigation value は explicit validation error とする.
 
+## Code Synthesis Input Provider Construction
+
+engine run start 時に `CodeSynthesisInputProvider` を 1 回構築する.
+
+1. `RuntimeScenario.signals` から dense order の `SignalSpec` slice を作る.
+2. navigation data がある場合は `klingsor-nav` で `BroadcastNavigationData` へ normalize する.
+3. `CodeSynthesisInputProvider::new(signals, navigation_data, start_time, block_spec)` を呼ぶ.
+
+`BroadcastEphemerisSignalBlockStateProvider` と `CodeSynthesisInputProvider` が同じ RINEX Navigation source を使う場合, normalize は run start に 1 回だけ行い, 結果を共有してよい.
+
 ## Waveform Synthesizer Construction
 
 engine run start 時に `WaveformSynthesizer::new(runtime.block_spec, runtime.rf_channel)` を 1 回呼ぶ.
@@ -73,6 +87,7 @@ engine は hot path allocation を避けるため, run start 時に reusable buf
 minimum buffers は次である.
 
 - provider output 用の `Vec<SignalBlockState>`
+- code-specific synthesis input 用の `Vec<CodeSynthesisInput>`
 - per-signal synthesis output 用の `Vec<Complex32>`
 - composite IQ block 用の `Vec<Complex32>`
 - output packet buffer
@@ -86,9 +101,9 @@ block loop order は次である.
 
 1. `BlockEpoch` を構築する.
 2. `SignalBlockStateProvider::fill_block_states(epoch, states)` を呼ぶ.
-3. composite IQ block を clear する.
-4. `RuntimeSignalEntry` と dense-order `SignalBlockState` を pair にする.
-5. block time and signal identity から code-specific synthesis input を取得する.
+3. `CodeSynthesisInputProvider::fill_block_inputs(epoch, inputs)` を呼ぶ.
+4. composite IQ block を clear する.
+5. `RuntimeSignalEntry`, dense-order `SignalBlockState`, and dense-order code-specific synthesis input を組にする.
 6. `WaveformSynthesizer::synthesize_block(spec, state, code_input, signal_out)` を呼ぶ.
 7. `signal_out` を composite IQ block に加算する.
 8. effects を composite IQ block に適用する.

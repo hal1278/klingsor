@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
-use klingsor_domain::{BlockEpoch, BlockSpec, GpstTime, SignalBlockState, SignalSpec};
+use klingsor_domain::{BlockEpoch, BlockSpec, GpstTime, SignalBlockState};
+use klingsor_nav::EarthOrientationSpec;
 
 use crate::runtime::{EngineError, NavigationSourceSpec, ReceiverSpec, RuntimeSignalId};
 use crate::topology::ProviderTopology;
@@ -109,8 +110,7 @@ impl ExplicitSignalBlockStateProvider {
         }
 
         let mut explicit_ids = HashSet::with_capacity(spec.states.len());
-        let mut states_by_dense_order =
-            vec![SignalBlockState::new(0.0, 0.0, 0.0, 0.0); topology.signals.len()];
+        let mut states_by_dense_order = vec![SignalBlockState::default(); topology.signals.len()];
         for state_entry in &spec.states {
             if !explicit_ids.insert(state_entry.id) {
                 return Err(EngineError::DuplicateExplicitInitialState { id: state_entry.id });
@@ -164,59 +164,25 @@ impl SignalBlockStateProvider for ExplicitSignalBlockStateProvider {
     }
 }
 
-/// Broadcast-ephemeris signal block state provider skeleton.
+/// Broadcast-ephemeris signal block state provider.
+///
+/// State generation is not implemented yet. Construction always returns
+/// [`EngineError::BroadcastEphemerisProviderNotImplemented`].
 #[derive(Debug, Clone)]
 pub struct BroadcastEphemerisSignalBlockStateProvider {
-    topology: ProviderTopology,
-    spec: BroadcastEphemerisProviderSpec,
-    start_time: GpstTime,
-    block_spec: BlockSpec,
+    _not_constructible: (),
 }
 
 impl BroadcastEphemerisSignalBlockStateProvider {
-    /// Validates construction inputs for the broadcast-ephemeris provider skeleton.
+    /// Constructs a broadcast-ephemeris provider.
     pub fn new(
-        topology: ProviderTopology,
-        spec: BroadcastEphemerisProviderSpec,
-        start_time: GpstTime,
-        block_spec: BlockSpec,
+        _topology: &ProviderTopology,
+        _spec: &BroadcastEphemerisProviderSpec,
+        _start_time: GpstTime,
+        _block_spec: BlockSpec,
+        _earth_orientation: EarthOrientationSpec,
     ) -> Result<Self, EngineError> {
-        for signal in &topology.signals {
-            validate_broadcast_ephemeris_signal(signal.spec)?;
-        }
-
-        let _provider = Self {
-            topology,
-            spec,
-            start_time,
-            block_spec,
-        };
-
         Err(EngineError::BroadcastEphemerisProviderNotImplemented)
-    }
-
-    /// Returns the topology this provider skeleton was constructed with.
-    #[must_use]
-    pub fn topology(&self) -> &ProviderTopology {
-        &self.topology
-    }
-
-    /// Returns the provider-family declarative spec.
-    #[must_use]
-    pub fn spec(&self) -> &BroadcastEphemerisProviderSpec {
-        &self.spec
-    }
-
-    /// Returns the scenario start time.
-    #[must_use]
-    pub const fn start_time(&self) -> GpstTime {
-        self.start_time
-    }
-
-    /// Returns the run-level block spec.
-    #[must_use]
-    pub const fn block_spec(&self) -> BlockSpec {
-        self.block_spec
     }
 }
 
@@ -228,10 +194,6 @@ impl SignalBlockStateProvider for BroadcastEphemerisSignalBlockStateProvider {
     ) -> Result<(), EngineError> {
         Err(EngineError::BroadcastEphemerisProviderNotImplemented)
     }
-}
-
-fn validate_broadcast_ephemeris_signal(_spec: SignalSpec) -> Result<(), EngineError> {
-    Ok(())
 }
 
 #[cfg(test)]
@@ -252,7 +214,12 @@ mod tests {
     }
 
     fn state(amplitude: f32) -> SignalBlockState {
-        SignalBlockState::new(10.0 * f64::from(amplitude), 0.0, 0.0, amplitude)
+        SignalBlockState {
+            doppler_hz: 10.0 * f64::from(amplitude),
+            code_phase_chips: 0.0,
+            carrier_phase_cycles: 0.0,
+            amplitude,
+        }
     }
 
     fn epoch() -> BlockEpoch {
@@ -300,10 +267,11 @@ mod tests {
         let spec = BroadcastEphemerisProviderSpec::new(receiver, navigation_source);
 
         let result = BroadcastEphemerisSignalBlockStateProvider::new(
-            topology,
-            spec,
+            &topology,
+            &spec,
             start_time(),
             BlockSpec::new(SampleRateHz::new(4_092_000).unwrap(), 16).unwrap(),
+            EarthOrientationSpec::RotationOnly,
         );
 
         assert!(matches!(

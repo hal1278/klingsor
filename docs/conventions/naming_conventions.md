@@ -176,6 +176,8 @@ RuntimeSignalEntry
 | --- | --- |
 | `Block` | fixed-size execution unit. |
 | `Codec` | sample representation への符号化. |
+| `CodeSynthesisInput` | signal code ごとの synthesis input. 内容は signal synthesis model が定義する. |
+| `EarthOrientation` | `Ecef` と `Inertial` の変換 model. 定義は frame model が所有する. |
 | `Epoch` | block sequence 上の時点または番号. |
 | `Output` | 生成 sample を外部へ出すための output model. |
 | `Packetization` | output unit への区切り. |
