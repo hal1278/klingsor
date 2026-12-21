@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This file defines the working rules for Codex sessions launched from this repository root.
+This file defines the durable working rules for development in this repository.
 
 ## Scope
 
@@ -8,13 +8,11 @@ The current working directory is the repository root.
 
 Use only files available under this repository unless the user explicitly provides additional context.
 
-Do not rely on prior chat history, external assumptions, or unstated migration context.
+Do not rely on unstated assumptions or external migration context.
 
 ## Primary task
 
-Implement the repository according to the canonical documentation under `docs/`.
-
-The implementation should be robust enough to preserve the documented architecture boundaries, but should progress in small working slices.
+Develop the repository through small, working, tested changes that preserve the documented architecture boundaries.
 
 Prefer a working, tested baseline over speculative abstraction.
 
@@ -28,10 +26,9 @@ Allowed to edit:
 - `tests/**`
 - `examples/**`
 - `tools/**` for reference validation tools and fixture generators
-- `docs/**` only when implementation reveals a necessary documentation correction
+- `docs/**` alongside changes that settle or refine documented behavior
 - `.gitignore`
-- `.codex/progress.md`
-- `AGENTS.md` only when improving durable Codex instructions for this repository
+- `AGENTS.md` when improving durable repository instructions
 
 Do not edit:
 
@@ -41,15 +38,24 @@ Do not edit:
 - unrelated editor settings
 - files outside the allowed scope unless the user explicitly asks
 
-Do not commit or push.
+Do not commit or push unless the user explicitly asks.
+
+## Workflow (GitHub Issues and PRs)
+
+Use GitHub Issues, Milestones, Labels, and Pull Requests to manage work:
+
+- Track concrete design or dependency proposals with the `proposal` label.
+- Record proposal decisions in issue comments; accepted proposals receive the `proposal-accepted` label and continue tracking implementation.
+- Split multi-PR proposals or large features into sub-issues when needed; link single-PR completions with `Closes #<issue>`.
+- Use Milestones (such as `M1: Minimum Positioning Simulator`) to group work toward concrete targets.
+- Keep open questions, library evaluations, and task checklists in GitHub Issues rather than duplicating them in Markdown files.
+- Update relevant `docs/` files in the same PR when settled architecture or behavior changes.
 
 ## Documentation authority
 
-When implementation requirements are unclear, read the documentation first.
+When implementation requirements are unclear, read `docs/` and relevant GitHub Issues first.
 
-Authority order follows `docs/index.md`.
-
-Current general authority order:
+Authority order follows `docs/index.md`:
 
 1. `docs/architecture/`
 2. `docs/conventions/`
@@ -61,28 +67,11 @@ Exceptions:
 - Naming follows `docs/conventions/naming_conventions.md`.
 - `docs/architecture/principles.md` defines top-level architecture principles and must not be contradicted.
 
-## Implementation order
-
-Follow `docs/implementation/plan.md`.
-
-Default implementation order:
-
-1. Workspace and crate skeleton
-2. `klingsor-domain`
-3. `klingsor-nav`
-4. `klingsor-waveform`
-5. `klingsor-engine`
-6. `klingsor-cli`
-7. crate-level tests and end-to-end tests
-8. documentation and examples review
-
-Do not skip ahead to higher-level crates before lower-level public surfaces compile and have tests.
+Keep `docs/` focused on settled design intent, invariants, and external contracts. Do not mirror struct fields, function signatures, or file layouts in Markdown when code and Rustdoc are the source of truth.
 
 ## Architecture boundaries
 
-Preserve the crate responsibilities in `docs/architecture/crate_mapping.md` and `docs/implementation/crate_layout.md`.
-
-Important boundaries:
+Preserve the crate responsibilities in `docs/architecture/crate_mapping.md`:
 
 - `klingsor-domain` must not depend on internal crates.
 - `klingsor-nav` must depend only on `klingsor-domain` among internal crates.
@@ -107,23 +96,16 @@ Important names include:
 - `ExplicitSignalBlockStateProvider`
 - `WaveformSynthesizer`
 
-Do not introduce deprecated or ambiguous alternatives unless documenting an unresolved naming issue in `docs/issues.md`.
+Do not introduce deprecated or ambiguous alternatives without resolving the naming change in a GitHub Issue.
 
 ## Rust implementation rules
 
-Use safe Rust unless there is a documented reason not to.
-
-Keep public APIs minimal.
-
-Do not add dependencies unless they are needed for the current implementation slice.
-
-If adding a dependency, record the reason in `.codex/progress.md`.
-
-Prefer explicit validation errors over silent normalization.
-
-Do not hide invariant violations by defaulting values.
-
-Keep tests close to the crate that owns the behavior.
+- Use safe Rust unless there is a documented reason not to.
+- Keep public APIs minimal.
+- Do not add dependencies unless they are needed for the current change; document the rationale in the relevant issue or PR.
+- Prefer explicit validation errors over silent normalization.
+- Do not hide invariant violations by defaulting values.
+- Keep tests close to the crate that owns the behavior.
 
 ## Reference validation
 
@@ -134,28 +116,14 @@ MRTKLIB is a test oracle only:
 
 - Do not add MRTKLIB as a build or runtime dependency of any workspace crate.
 - `cargo test` must not require building or linking MRTKLIB.
-- Store MRTKLIB-derived values as fixtures that Rust tests compare against, and record the MRTKLIB version used.
+- Store MRTKLIB-derived values as fixtures that Rust tests compare against, and record the MRTKLIB version/commit used.
 - Keep fixture generators and MRTKLIB round-trip validation tools under `tools/`.
 
-See `docs/implementation/runtime_binding.md` for the validation list.
-
-## Issue handling
-
-Use `docs/issues.md` only for intrinsic unresolved design or implementation issues.
-
-Do not record task provenance, migration notes, source comparison notes, or session logs in `docs/issues.md`.
-
-Use `.codex/progress.md` for session progress, validation logs, assumptions, and next actions.
-
-If an issue is non-blocking for the current slice, document the assumption in `.codex/progress.md` and continue.
-
-Ask the user only when the issue blocks useful work across the current implementation slice or would force broad caveats throughout the implementation.
+Use PocketSDR for PRN/IQ format compatibility and end-to-end acquisition, tracking, navigation decoding, and positioning verification.
 
 ## Validation
 
-After implementation edits, run available checks.
-
-Preferred checks:
+After edits, run available checks:
 
 ```sh
 cargo fmt --check
@@ -168,14 +136,12 @@ If Markdown files were edited, also run:
 rumdl check docs
 ```
 
-If a tool is unavailable, record that explicitly in `.codex/progress.md`.
-
 ## Done criteria
 
-A session is done only when:
+A change is ready for review when:
 
-- the current implementation slice compiles or the compile failure is explicitly recorded
-- relevant tests exist for implemented behavior
+- the workspace compiles cleanly
+- relevant tests exist and pass for implemented behavior
 - architecture crate boundaries remain intact
 - public names follow `docs/conventions/naming_conventions.md`
-- `.codex/progress.md` records completed work, validation status, remaining work, and blocking questions
+- relevant documentation under `docs/` stays consistent with settled behavior

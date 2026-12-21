@@ -5,23 +5,20 @@
 implementation 文書は architecture concept を再定義しない.
 architecture で定義済みの concept は, 対応する architecture 文書を正本として参照する.
 
+個別のタスク管理, 調査, 進捗は GitHub Issues と Milestones で管理する.
+コードや Rustdoc から直接読み取れる詳細（全 field 一覧や細部レイアウト）は重複記載せず, 外部契約・横断的な検証基準を中心に維持する.
+
 ## Documents
 
-- `plan.md`: implementation order
-- `crate_layout.md`: crate/module/file placement
 - `config_binding.md`: config schema と runtime normalization
 - `runtime_binding.md`: engine assembly と block-loop binding
-- `criteria.md`: completion criteria と validation matrix
 
 ## Reading Order
 
 1. `../architecture/principles.md`
 2. `../architecture/index.md`
-3. `plan.md`
-4. `crate_layout.md`
-5. `config_binding.md`
-6. `runtime_binding.md`
-7. `criteria.md`
+3. `config_binding.md`
+4. `runtime_binding.md`
 
 ## Boundary
 

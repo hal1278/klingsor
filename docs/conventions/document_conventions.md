@@ -12,14 +12,12 @@
 
 - `index.md`: directory entry point
 - `principles.md`: 最上位原則
-- `plan.md`: 作業順序.
 - `models/*_model.md`: model 単位の文書
 - `*_mapping.md`: 抽象概念間の対応
-- `*_layout.md`: file/module/crate の物理的配置
 - `*_binding.md`: 外部 interface との結合
-- `*_issues.md`: 未確定事項
 - `*_removal.md`: 削除方針
-- `*_criteria.md`: 判定条件
+
+提案, 未確定事項, 実装計画, 完了チェックリストは Markdown ファイルではなく GitHub Issues / Milestones で管理する.
 
 ## Ownership rule
 
