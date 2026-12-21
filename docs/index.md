@@ -1,6 +1,9 @@
 # docs
 
-この文書群は, repo の architecture と implementation guide を定義する canonical documentation である.
+この文書群は, repo の settled architecture, conventions, and implementation guidance を定義する canonical documentation である.
+
+提案, 未確定事項, 調査タスク, 実装計画は GitHub Issues と Milestones で管理する.
+設計や挙動が確定・変更された場合は, 対応する PR でこの文書群を更新する.
 
 ## Authoritative language
 

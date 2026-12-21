@@ -371,7 +371,7 @@ ProviderSignalIndex を stable semantic id として保存する.
 ```
 
 `ProviderTopology` / `ProviderSignalEntry` が dense index mapping を明示的に所有するか,
-`Vec` order から導出するかは未確定であり, `issues.md` で扱う.
+`Vec` order から導出するかは未確定であり, GitHub Issues で扱う.
 
 ##### `Id`
 
@@ -534,4 +534,4 @@ ExplicitProviderSignalInitialBlockStateEntry
 
 - future general codec/profile naming beyond `PocketSdrInt8x2`.
 
-未確定事項の詳細議論は `issues.md` で扱う. この文書では, 命名規則に影響する未確定事項として列挙する.
+未確定事項の詳細議論は GitHub Issues で扱う. この文書では, 命名規則に影響する未確定事項として列挙する.
