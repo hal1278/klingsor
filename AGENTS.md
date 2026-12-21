@@ -105,6 +105,7 @@ Do not introduce deprecated or ambiguous alternatives without resolving the nami
 - Do not add dependencies unless they are needed for the current change; document the rationale in the relevant issue or PR.
 - Prefer explicit validation errors over silent normalization.
 - Do not hide invariant violations by defaulting values.
+- Before adding constants, unit conversions, or shared domain helpers, check existing lower-layer crates (`klingsor-domain`, `klingsor-nav`) and reuse them—or extract pure shared operations to the owning crate—instead of re-implementing them.
 - Keep tests close to the crate that owns the behavior.
 
 ## Reference validation
