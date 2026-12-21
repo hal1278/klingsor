@@ -47,7 +47,7 @@ Use GitHub Issues, Milestones, Labels, and Pull Requests to manage work:
 - Track concrete design or dependency proposals with the `proposal` label.
 - Record proposal decisions in issue comments; accepted proposals receive the `proposal-accepted` label and continue tracking implementation.
 - Split multi-PR proposals or large features into sub-issues when needed; link single-PR completions with `Closes #<issue>`.
-- Use Milestones (such as `M1: Minimum Positioning Simulator`) to group work toward concrete targets.
+- Use descriptive Milestone names (such as `Minimum Positioning Simulator`) rather than custom shorthand identifiers (such as `M1` or stage codes) to group work toward concrete targets.
 - Keep open questions, library evaluations, and task checklists in GitHub Issues rather than duplicating them in Markdown files.
 - Update relevant `docs/` files in the same PR when settled architecture or behavior changes.
 
