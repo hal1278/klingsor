@@ -240,6 +240,51 @@ mod tests {
     }
 
     #[test]
+    fn sample_rate_hz_exact_sample_count_handles_sub_nanosecond_durations() {
+        let one_ghz = SampleRateHz::new(1_000_000_000).unwrap();
+        let two_ghz = SampleRateHz::new(2_000_000_000).unwrap();
+        let ten_ghz = SampleRateHz::new(10_000_000_000).unwrap();
+
+        // 0.5 ns = 500_000_000 as.
+        let half_ns = GpstDuration::from_attoseconds(500_000_000);
+        assert_eq!(two_ghz.exact_sample_count(half_ns), Ok(1));
+        assert_eq!(two_ghz.exact_sample_count(-half_ns), Ok(-1));
+        assert_eq!(
+            one_ghz.exact_sample_count(half_ns),
+            Err(ExactSampleCountError::NotIntegerSampleCount)
+        );
+        assert_eq!(
+            one_ghz.exact_sample_count(-half_ns),
+            Err(ExactSampleCountError::NotIntegerSampleCount)
+        );
+
+        // 0.1 ns = 100_000_000 as.
+        let tenth_ns = GpstDuration::from_attoseconds(100_000_000);
+        assert_eq!(ten_ghz.exact_sample_count(tenth_ns), Ok(1));
+        assert_eq!(ten_ghz.exact_sample_count(-tenth_ns), Ok(-1));
+        assert_eq!(
+            two_ghz.exact_sample_count(tenth_ns),
+            Err(ExactSampleCountError::NotIntegerSampleCount)
+        );
+        assert_eq!(
+            two_ghz.exact_sample_count(-tenth_ns),
+            Err(ExactSampleCountError::NotIntegerSampleCount)
+        );
+
+        // Whole seconds plus a sub-nanosecond remainder of the same sign.
+        let one_s_plus_half_ns =
+            GpstDuration::from_seconds(1) + GpstDuration::from_attoseconds(500_000_000);
+        assert_eq!(
+            two_ghz.exact_sample_count(one_s_plus_half_ns),
+            Ok(2_000_000_001)
+        );
+        assert_eq!(
+            two_ghz.exact_sample_count(-one_s_plus_half_ns),
+            Ok(-2_000_000_001)
+        );
+    }
+
+    #[test]
     fn block_spec_rejects_zero_block_samples() {
         let sample_rate_hz = SampleRateHz::new(16_368_000).unwrap();
 

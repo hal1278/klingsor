@@ -776,6 +776,75 @@ mod tests {
     }
 
     #[test]
+    fn negative_duration_is_rejected() {
+        let duration = GpstDuration::from_milliseconds(-10);
+        let result = RuntimeScenario::new(
+            start_time(),
+            duration,
+            block_spec(),
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
+            signals(),
+            state_provider(),
+            navigation_data(),
+            output_for(block_spec()),
+        );
+
+        assert_eq!(
+            result,
+            Err(EngineError::NonPositiveRunDuration { duration })
+        );
+    }
+
+    #[test]
+    fn duration_sample_count_of_exactly_u64_max_is_accepted() {
+        // 1 s at u64::MAX Hz is exactly u64::MAX samples; with one sample per block
+        // that is u64::MAX blocks.
+        let block_spec = BlockSpec::new(SampleRateHz::new(u64::MAX).unwrap(), 1).unwrap();
+        let scenario = RuntimeScenario::new(
+            start_time(),
+            GpstDuration::from_seconds(1),
+            block_spec,
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
+            signals(),
+            state_provider(),
+            navigation_data(),
+            output_for(block_spec),
+        )
+        .unwrap();
+
+        assert_eq!(scenario.run_block_count(), u64::MAX);
+    }
+
+    #[test]
+    fn duration_sample_count_of_u64_max_plus_one_is_rejected() {
+        // 2 s at 2^63 Hz is exactly 2^64 = u64::MAX + 1 samples.
+        let sample_rate_hz = 1_u64 << 63;
+        let block_spec = BlockSpec::new(SampleRateHz::new(sample_rate_hz).unwrap(), 1).unwrap();
+        let duration = GpstDuration::from_seconds(2);
+        let result = RuntimeScenario::new(
+            start_time(),
+            duration,
+            block_spec,
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
+            signals(),
+            state_provider(),
+            navigation_data(),
+            output_for(block_spec),
+        );
+
+        assert_eq!(
+            result,
+            Err(EngineError::RunDurationSampleCountOutOfRange {
+                duration,
+                sample_rate_hz,
+            })
+        );
+    }
+
+    #[test]
     fn duration_sample_count_out_of_range_is_rejected() {
         let duration = GpstDuration::from_seconds(i64::MAX);
         let result = RuntimeScenario::new(

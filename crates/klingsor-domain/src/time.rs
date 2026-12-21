@@ -38,6 +38,9 @@ impl std::error::Error for GpstDurationError {}
 /// Direct conversion to `f64` seconds is intentionally omitted to avoid silent
 /// precision loss on absolute epochs. Compute an exact [`GpstDuration`] via
 /// subtraction before converting a relative offset to `f64` seconds.
+///
+/// The `Add<GpstDuration>` and `Sub` operators panic on overflow; callers needing
+/// fallible behavior should use the `checked_*` methods.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GpstTime {
     attoseconds_since_epoch: i128,
@@ -150,6 +153,9 @@ impl Sub<GpstDuration> for GpstTime {
 }
 
 /// Signed GPST duration represented internally at attosecond ($10^{-18}$ s) resolution.
+///
+/// The `Add`, `Sub`, and `Neg` operators panic on overflow; callers needing
+/// fallible behavior should use the `checked_*` methods.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GpstDuration {
     attoseconds: i128,
@@ -190,6 +196,11 @@ impl GpstDuration {
     }
 
     /// Creates a duration from `f64` seconds, rejecting non-finite or out-of-range values.
+    ///
+    /// The conversion is approximate: the input is an IEEE 754 `f64`, and the
+    /// fractional part is scaled to attoseconds and rounded, so the result is
+    /// subject to `f64` representation and scaling rounding. Use the integer
+    /// constructors when an exact value is required.
     pub fn try_from_seconds_f64(seconds: f64) -> Result<Self, GpstDurationError> {
         if !seconds.is_finite() {
             return Err(GpstDurationError::NonFinite { value: seconds });
@@ -372,5 +383,102 @@ mod tests {
             GpstDuration::from_attoseconds(i128::MIN).checked_neg(),
             None
         );
+    }
+
+    #[test]
+    fn duration_try_from_seconds_f64_enforces_range_limits() {
+        let limit = MAX_WHOLE_SECONDS as f64;
+
+        for sign in [1.0, -1.0] {
+            let inside = sign * limit.next_down();
+            let at_limit = sign * limit;
+            let outside = sign * limit.next_up();
+
+            let duration = GpstDuration::try_from_seconds_f64(inside).unwrap();
+            assert_eq!(duration.as_attoseconds().signum(), sign as i128);
+            assert!(duration.as_attoseconds().abs() < i128::MAX);
+
+            assert_eq!(
+                GpstDuration::try_from_seconds_f64(at_limit),
+                Err(GpstDurationError::OutOfRange { value: at_limit })
+            );
+            assert_eq!(
+                GpstDuration::try_from_seconds_f64(outside),
+                Err(GpstDurationError::OutOfRange { value: outside })
+            );
+        }
+    }
+
+    #[test]
+    fn duration_try_from_seconds_f64_rounds_fractions_symmetrically() {
+        let cases: [(f64, i128); 6] = [
+            (4e-19, 0),
+            (5e-19, 1),
+            (1e-18, 1),
+            (1.5e-18, 2),
+            // Largest f64 below / smallest above one second.
+            (1.0_f64.next_down(), 999_999_999_999_999_872),
+            (1.0_f64.next_up(), 1_000_000_000_000_000_222),
+        ];
+        for (seconds, attoseconds) in cases {
+            assert_eq!(
+                GpstDuration::try_from_seconds_f64(seconds)
+                    .unwrap()
+                    .as_attoseconds(),
+                attoseconds,
+                "positive {seconds:e}"
+            );
+            assert_eq!(
+                GpstDuration::try_from_seconds_f64(-seconds)
+                    .unwrap()
+                    .as_attoseconds(),
+                -attoseconds,
+                "negative {seconds:e}"
+            );
+        }
+
+        // Exact whole seconds convert without rounding error.
+        assert_eq!(
+            GpstDuration::try_from_seconds_f64(-3.0).unwrap(),
+            GpstDuration::from_seconds(-3)
+        );
+    }
+
+    #[test]
+    fn checked_time_and_duration_operations_report_overflow() {
+        let max_t = GpstTime::from_attoseconds_since_epoch(i128::MAX);
+        let min_t = GpstTime::from_attoseconds_since_epoch(i128::MIN);
+        let one = GpstDuration::from_attoseconds(1);
+        let max_d = GpstDuration::from_attoseconds(i128::MAX);
+        let min_d = GpstDuration::from_attoseconds(i128::MIN);
+
+        // GpstTime::checked_duration_since
+        assert_eq!(max_t.checked_duration_since(min_t), None);
+        assert_eq!(min_t.checked_duration_since(max_t), None);
+        assert_eq!(
+            max_t.checked_duration_since(GpstTime::from_attoseconds_since_epoch(0)),
+            Some(max_d)
+        );
+
+        // GpstTime::checked_sub
+        assert_eq!(min_t.checked_sub(one), None);
+        assert_eq!(max_t.checked_sub(min_d), None);
+        assert_eq!(
+            max_t.checked_sub(one).map(|t| t.attoseconds_since_epoch()),
+            Some(i128::MAX - 1)
+        );
+
+        // GpstDuration::checked_add
+        assert_eq!(max_d.checked_add(one), None);
+        assert_eq!(min_d.checked_add(GpstDuration::from_attoseconds(-1)), None);
+        assert_eq!(
+            max_d.checked_add(min_d),
+            Some(GpstDuration::from_attoseconds(-1))
+        );
+
+        // GpstDuration::checked_sub
+        assert_eq!(min_d.checked_sub(one), None);
+        assert_eq!(max_d.checked_sub(GpstDuration::from_attoseconds(-1)), None);
+        assert_eq!(max_d.checked_sub(max_d), Some(GpstDuration::ZERO));
     }
 }
