@@ -1,6 +1,8 @@
 use core::fmt;
 use core::num::{NonZeroU64, NonZeroUsize};
 
+use crate::time::{GpstDuration, ATTOSECONDS_PER_SECOND};
+
 /// Integer sample rate in Hz.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SampleRateHz(NonZeroU64);
@@ -19,7 +21,54 @@ impl SampleRateHz {
     pub const fn get(self) -> u64 {
         self.0.get()
     }
+
+    /// Converts `duration` to an exact integer sample count at this sample rate.
+    pub const fn exact_sample_count(
+        self,
+        duration: GpstDuration,
+    ) -> Result<i128, ExactSampleCountError> {
+        let duration_attoseconds = duration.as_attoseconds();
+        let sample_rate_i128 = self.0.get() as i128;
+        let whole_seconds = duration_attoseconds / ATTOSECONDS_PER_SECOND;
+        let rem_attoseconds = duration_attoseconds % ATTOSECONDS_PER_SECOND;
+        let rem_scaled = rem_attoseconds * sample_rate_i128;
+
+        if rem_scaled % ATTOSECONDS_PER_SECOND != 0 {
+            return Err(ExactSampleCountError::NotIntegerSampleCount);
+        }
+
+        let rem_samples = rem_scaled / ATTOSECONDS_PER_SECOND;
+        match whole_seconds.checked_mul(sample_rate_i128) {
+            Some(whole_samples) => match whole_samples.checked_add(rem_samples) {
+                Some(total) => Ok(total),
+                None => Err(ExactSampleCountError::Overflow),
+            },
+            None => Err(ExactSampleCountError::Overflow),
+        }
+    }
 }
+
+/// Error returned when converting a [`GpstDuration`] to an exact integer sample count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExactSampleCountError {
+    /// Duration is not an exact integer multiple of one sample period.
+    NotIntegerSampleCount,
+    /// Exact sample count overflows `i128`.
+    Overflow,
+}
+
+impl fmt::Display for ExactSampleCountError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotIntegerSampleCount => {
+                f.write_str("duration is not representable as an integer sample count")
+            }
+            Self::Overflow => f.write_str("exact sample count overflows i128"),
+        }
+    }
+}
+
+impl std::error::Error for ExactSampleCountError {}
 
 /// Error returned when constructing [`SampleRateHz`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,6 +210,33 @@ mod tests {
     #[test]
     fn sample_rate_hz_rejects_zero() {
         assert_eq!(SampleRateHz::new(0), Err(SampleRateHzError::Zero));
+    }
+
+    #[test]
+    fn sample_rate_hz_exact_sample_count_handles_integer_fractional_and_overflow() {
+        let fs = SampleRateHz::new(4).unwrap();
+        assert_eq!(fs.exact_sample_count(GpstDuration::ZERO), Ok(0));
+        assert_eq!(
+            fs.exact_sample_count(GpstDuration::from_milliseconds(250)),
+            Ok(1)
+        );
+        assert_eq!(
+            fs.exact_sample_count(GpstDuration::from_milliseconds(-1_250)),
+            Ok(-5)
+        );
+        assert_eq!(
+            fs.exact_sample_count(GpstDuration::from_milliseconds(125)),
+            Err(ExactSampleCountError::NotIntegerSampleCount)
+        );
+
+        let max_fs = SampleRateHz::new(u64::MAX).unwrap();
+        let max_whole_seconds_duration = GpstDuration::from_attoseconds(
+            (i128::MAX / ATTOSECONDS_PER_SECOND) * ATTOSECONDS_PER_SECOND,
+        );
+        assert_eq!(
+            max_fs.exact_sample_count(max_whole_seconds_duration),
+            Err(ExactSampleCountError::Overflow)
+        );
     }
 
     #[test]

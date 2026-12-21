@@ -123,7 +123,7 @@ mod tests {
     fn runtime_scenario(output: OutputSpec) -> RuntimeScenario {
         RuntimeScenario::new(
             GpstTime::from_nanoseconds_since_epoch(123_456_789),
-            GpstDuration::from_nanoseconds(8_000_000),
+            GpstDuration::from_milliseconds(8),
             block_spec(),
             rf_channel(),
             EarthOrientationSpec::RotationOnly,

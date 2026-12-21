@@ -167,7 +167,7 @@ mod tests {
     }
 
     fn valid_scenario_duration() -> GpstDuration {
-        GpstDuration::from_nanoseconds(8_000_000)
+        GpstDuration::from_milliseconds(8)
     }
 
     fn start_time() -> GpstTime {

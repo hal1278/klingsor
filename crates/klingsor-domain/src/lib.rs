@@ -10,8 +10,9 @@ mod signal;
 mod time;
 
 pub use block::{
-    BlockEpoch, BlockEpochError, BlockSpec, BlockSpecError, SampleRateHz, SampleRateHzError,
+    BlockEpoch, BlockEpochError, BlockSpec, BlockSpecError, ExactSampleCountError, SampleRateHz,
+    SampleRateHzError,
 };
 pub use rf_channel::{RfChannelSpec, RfChannelSpecError};
 pub use signal::{Constellation, SatelliteId, SignalBlockState, SignalCode, SignalSpec};
-pub use time::{GpstDuration, GpstTime};
+pub use time::{GpstDuration, GpstDurationError, GpstTime};

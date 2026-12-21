@@ -3,15 +3,14 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use klingsor_domain::{
-    BlockEpochError, BlockSpec, GpstDuration, GpstTime, RfChannelSpec, SignalSpec,
+    BlockEpochError, BlockSpec, ExactSampleCountError, GpstDuration, GpstTime, RfChannelSpec,
+    SignalSpec,
 };
 use klingsor_nav::EarthOrientationSpec;
 use klingsor_waveform::WaveformSynthesisError;
 
 use crate::output::OutputSpec;
 use crate::state_provider::SignalBlockStateProviderSpec;
-
-const NANOS_PER_SECOND: i128 = 1_000_000_000;
 
 /// Semantic signal identifier that is stable within one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -275,27 +274,28 @@ fn validate_run_duration(
     duration: GpstDuration,
     block_spec: BlockSpec,
 ) -> Result<u64, EngineError> {
-    let duration_nanoseconds = duration.nanoseconds();
-    if duration_nanoseconds <= 0 {
+    if duration <= GpstDuration::ZERO {
         return Err(EngineError::NonPositiveRunDuration { duration });
     }
 
     let sample_rate_hz = block_spec.sample_rate_hz().get();
-    let scaled_duration = duration_nanoseconds
-        .checked_mul(i128::from(sample_rate_hz))
-        .ok_or(EngineError::RunDurationSampleCountOutOfRange {
-            duration,
-            sample_rate_hz,
+    let total_samples = block_spec
+        .sample_rate_hz()
+        .exact_sample_count(duration)
+        .map_err(|err| match err {
+            ExactSampleCountError::NotIntegerSampleCount => {
+                EngineError::RunDurationNotIntegerSampleCount {
+                    duration,
+                    sample_rate_hz,
+                }
+            }
+            ExactSampleCountError::Overflow => EngineError::RunDurationSampleCountOutOfRange {
+                duration,
+                sample_rate_hz,
+            },
         })?;
 
-    if scaled_duration % NANOS_PER_SECOND != 0 {
-        return Err(EngineError::RunDurationNotIntegerSampleCount {
-            duration,
-            sample_rate_hz,
-        });
-    }
-
-    let sample_count = u64::try_from(scaled_duration / NANOS_PER_SECOND).map_err(|_| {
+    let sample_count = u64::try_from(total_samples).map_err(|_| {
         EngineError::RunDurationSampleCountOutOfRange {
             duration,
             sample_rate_hz,
@@ -417,24 +417,24 @@ impl fmt::Display for EngineError {
             ),
             Self::NonPositiveRunDuration { duration } => write!(
                 f,
-                "run duration must be positive: duration_nanoseconds={}",
-                duration.nanoseconds()
+                "run duration must be positive: duration_attoseconds={}",
+                duration.as_attoseconds()
             ),
             Self::RunDurationNotIntegerSampleCount {
                 duration,
                 sample_rate_hz,
             } => write!(
                 f,
-                "run duration is not representable as an integer sample count: duration_nanoseconds={}, sample_rate_hz={sample_rate_hz}",
-                duration.nanoseconds()
+                "run duration is not representable as an integer sample count: duration_attoseconds={}, sample_rate_hz={sample_rate_hz}",
+                duration.as_attoseconds()
             ),
             Self::RunDurationSampleCountOutOfRange {
                 duration,
                 sample_rate_hz,
             } => write!(
                 f,
-                "run duration sample count is out of range: duration_nanoseconds={}, sample_rate_hz={sample_rate_hz}",
-                duration.nanoseconds()
+                "run duration sample count is out of range: duration_attoseconds={}, sample_rate_hz={sample_rate_hz}",
+                duration.as_attoseconds()
             ),
             Self::RunDurationNotBlockMultiple {
                 sample_count,
@@ -510,8 +510,8 @@ mod tests {
         GpstTime::from_nanoseconds_since_epoch(123_456_789)
     }
 
-    fn duration_for_samples(samples: i128) -> GpstDuration {
-        GpstDuration::from_nanoseconds(samples * 1_000_000)
+    fn duration_for_samples(samples: i64) -> GpstDuration {
+        GpstDuration::from_milliseconds(samples)
     }
 
     fn state(amplitude: f32) -> SignalBlockState {
@@ -732,7 +732,7 @@ mod tests {
     #[test]
     fn duration_not_representable_as_integer_sample_count_is_rejected() {
         let block_spec = BlockSpec::new(SampleRateHz::new(4).unwrap(), 1).unwrap();
-        let duration = GpstDuration::from_nanoseconds(125_000_000);
+        let duration = GpstDuration::from_milliseconds(125);
         let result = RuntimeScenario::new(
             start_time(),
             duration,
@@ -756,7 +756,7 @@ mod tests {
 
     #[test]
     fn non_positive_duration_is_rejected() {
-        let duration = GpstDuration::from_nanoseconds(0);
+        let duration = GpstDuration::ZERO;
         let result = RuntimeScenario::new(
             start_time(),
             duration,
@@ -777,8 +777,7 @@ mod tests {
 
     #[test]
     fn duration_sample_count_out_of_range_is_rejected() {
-        let duration =
-            GpstDuration::from_nanoseconds((i128::from(u64::MAX) + 1) * NANOS_PER_SECOND);
+        let duration = GpstDuration::from_seconds(i64::MAX);
         let result = RuntimeScenario::new(
             start_time(),
             duration,
