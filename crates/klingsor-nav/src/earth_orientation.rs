@@ -5,26 +5,21 @@ use nalgebra::{Rotation3, Vector3};
 
 use crate::frame::{Ecef, Inertial, Position, Velocity};
 
-/// WGS84 Earth rotation rate in rad/s.
+// WGS84
 const EARTH_ROTATION_RATE_RAD_PER_S: f64 = 7.292_115_146_7e-5;
 
 const EARTH_ROTATION_VECTOR_RAD_PER_S: Vector3<f64> =
     Vector3::new(0.0, 0.0, EARTH_ROTATION_RATE_RAD_PER_S);
 
-/// Declarative model for converting between `Ecef` and `Inertial`.
+/// Model for converting between [`Ecef`] and [`Inertial`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EarthOrientationSpec {
-    /// Earth rotation angle only, with `Inertial` aligned to `Ecef` at the
-    /// scenario start time.
-    ///
-    /// The resulting `Inertial` is an ECEF-aligned quasi-inertial frame, not
-    /// GCRS. Inertial-native inputs are not accepted with this model.
+    /// Earth rotation angle only, aligned with [`Ecef`] at scenario start (not GCRS).
     RotationOnly,
 }
 
 impl EarthOrientationSpec {
-    /// Checks that this model accepts inertial-native inputs, such as TLE,
-    /// TEME states, or initial conditions for inertial propagation.
+    /// Rejects inertial-native inputs (e.g. TLE, TEME) when the realized frame is not GCRS.
     pub const fn validate_inertial_native_input(self) -> Result<(), EarthOrientationError> {
         match self {
             Self::RotationOnly => {
@@ -34,10 +29,8 @@ impl EarthOrientationSpec {
     }
 }
 
-/// Error returned when an input is incompatible with the Earth orientation model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EarthOrientationError {
-    /// The model does not realize a frame in which inertial-native inputs are defined.
     InertialNativeInputUnsupported { spec: EarthOrientationSpec },
 }
 
@@ -56,8 +49,8 @@ impl std::error::Error for EarthOrientationError {}
 
 /// Conversion between [`Ecef`] and [`Inertial`] for one run.
 ///
-/// Use one instance throughout a run: [`Inertial`] values from instances with
-/// different specifications or reference epochs are not comparable.
+/// [`Inertial`] values from instances with different specs or reference epochs
+/// are not comparable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EarthOrientation {
     spec: EarthOrientationSpec,
@@ -65,8 +58,7 @@ pub struct EarthOrientation {
 }
 
 impl EarthOrientation {
-    /// Creates the conversion for a run starting at `scenario_start_time`, which
-    /// `RotationOnly` uses as the epoch where both frames' axes coincide.
+    /// Uses `scenario_start_time` as the axis-alignment epoch for `RotationOnly`.
     #[must_use]
     pub const fn new(spec: EarthOrientationSpec, scenario_start_time: GpstTime) -> Self {
         Self {
@@ -75,12 +67,11 @@ impl EarthOrientation {
         }
     }
 
-    /// Converts an ECEF position and velocity at `time` to the inertial frame.
+    /// Converts an ECEF state at `time` to [`Inertial`].
     ///
     /// # Panics
     ///
-    /// Panics if the interval between `time` and the scenario start time
-    /// overflows `GpstDuration`.
+    /// Panics if `time - scenario_start_time` overflows `GpstDuration`.
     #[must_use]
     pub fn ecef_to_inertial(
         &self,
@@ -97,12 +88,11 @@ impl EarthOrientation {
         )
     }
 
-    /// Converts an inertial position and velocity at `time` to ECEF.
+    /// Converts an [`Inertial`] state at `time` to [`Ecef`].
     ///
     /// # Panics
     ///
-    /// Panics if the interval between `time` and the scenario start time
-    /// overflows `GpstDuration`.
+    /// Panics if `time - scenario_start_time` overflows `GpstDuration`.
     #[must_use]
     pub fn inertial_to_ecef(
         &self,
@@ -120,7 +110,6 @@ impl EarthOrientation {
         )
     }
 
-    /// Rotation that takes ECEF components to inertial components at `time`.
     fn inertial_from_ecef(&self, time: GpstTime) -> Rotation3<f64> {
         match self.spec {
             EarthOrientationSpec::RotationOnly => {
@@ -166,7 +155,6 @@ mod tests {
         );
 
         assert_eq!(position.meters(), SATELLITE_M);
-        // The axes coincide, so velocity differs only by omega x r.
         let [x, y, _] = SATELLITE_M;
         let [vx, vy, vz] = SATELLITE_M_PER_S;
         assert_close(
@@ -222,7 +210,7 @@ mod tests {
 
     #[test]
     fn earth_rotation_rate_matches_stellar_day() {
-        // The Earth turns once relative to inertial space per stellar day (IERS value).
+        // IERS stellar day (s).
         let stellar_day = GpstDuration::try_from_seconds_f64(86_164.098_903_691).unwrap();
         let equator_m = [6_378_137.0, 0.0, 0.0];
 
@@ -241,7 +229,6 @@ mod tests {
     fn inertial_velocity_is_time_derivative_of_inertial_position() {
         let time = START_TIME + GpstDuration::from_seconds(5_000);
         let inertial_at = |offset_s: i64| {
-            // Constant ECEF velocity about `time`.
             let position =
                 core::array::from_fn(|i| SATELLITE_M[i] + SATELLITE_M_PER_S[i] * offset_s as f64);
             earth_orientation().ecef_to_inertial(

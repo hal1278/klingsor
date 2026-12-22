@@ -172,6 +172,7 @@ MRTKLIB は validation 用の test oracle であり, workspace crate の build d
 MRTKLIB を使う validation は次である.
 
 - satellite position and clock: MRTKLIB `eph2pos` で計算した値を fixture として保存し, Rust test は fixture と比較する.
+- geometric range and range rate: MRTKLIB `geodist` から計算した値を fixture として保存し, Rust test は fixture と比較する. 比較方法と許容誤差は frame model に従う.
 - RINEX Navigation normalization: MRTKLIB の RINEX reader が読んだ ephemeris を fixture として保存し, RINEX 3.0x と 4.0x の normalization 結果と比較する.
 - LNAV word and parity: simulator が生成した subframe を MRTKLIB `decode_word` で parity check する.
 - LNAV content: simulator が生成した subframe を MRTKLIB `decode_frame` で decode し, source RINEX Navigation record と比較する.
