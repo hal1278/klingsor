@@ -7,5 +7,7 @@
 //! CLI configuration.
 
 mod earth_orientation;
+mod frame;
 
-pub use earth_orientation::EarthOrientationSpec;
+pub use earth_orientation::{EarthOrientation, EarthOrientationError, EarthOrientationSpec};
+pub use frame::{Ecef, Inertial, Position, Velocity};

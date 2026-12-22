@@ -14,6 +14,7 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 num-complex = "0.4.6"
 klingsor-domain = { path = "crates/klingsor-domain" }
 klingsor-nav = { path = "crates/klingsor-nav" }

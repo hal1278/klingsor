@@ -48,6 +48,13 @@ position and velocity は frame を型で区別する.
 frame 間変換は Earth orientation の 1 か所に集約する.
 provider, navigation data, and future environment model は独自の rotation を実装しない.
 
+`klingsor-nav` の外で座標の数値から直接構築できるのは `Ecef` の値だけとする.
+`Inertial` の値は Earth orientation の変換からだけ得る.
+
+velocity は, その frame の軸に対する position の時間変化率とする.
+したがって `Ecef` と `Inertial` の velocity 変換は, 軸の回転に加えて Earth rotation による項 $\boldsymbol{\omega} \times \mathbf{r}$ を含む.
+基準 epoch でも, 同じ点の `Ecef` velocity と `Inertial` velocity はこの項だけ異なる.
+
 ## Earth Orientation
 
 `EarthOrientationSpec` は `Ecef` と `Inertial` の変換 model を表す declarative specification である.
