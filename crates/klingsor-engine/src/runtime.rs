@@ -74,7 +74,7 @@ pub struct RuntimeScenario {
     earth_orientation: EarthOrientationSpec,
     signals: Vec<RuntimeSignalEntry>,
     state_provider: SignalBlockStateProviderSpec,
-    navigation_data: NavigationDataSpec,
+    navigation_message: NavigationMessageSpec,
     output: OutputSpec,
     run_block_count: u64,
 }
@@ -94,7 +94,7 @@ impl RuntimeScenario {
         earth_orientation: EarthOrientationSpec,
         signals: Vec<RuntimeSignalEntry>,
         state_provider: SignalBlockStateProviderSpec,
-        navigation_data: NavigationDataSpec,
+        navigation_message: NavigationMessageSpec,
         output: OutputSpec,
     ) -> Result<Self, EngineError> {
         validate_runtime_signal_inventory(&signals)?;
@@ -108,7 +108,7 @@ impl RuntimeScenario {
             earth_orientation,
             signals,
             state_provider,
-            navigation_data,
+            navigation_message,
             output,
             run_block_count,
         })
@@ -156,10 +156,10 @@ impl RuntimeScenario {
         &self.state_provider
     }
 
-    /// Returns the declarative navigation-data specification.
+    /// Returns the declarative navigation-message specification.
     #[must_use]
-    pub const fn navigation_data(&self) -> &NavigationDataSpec {
-        &self.navigation_data
+    pub const fn navigation_message(&self) -> &NavigationMessageSpec {
+        &self.navigation_message
     }
 
     /// Returns the declarative output specification.
@@ -255,18 +255,18 @@ impl RinexNavSourceSpec {
     }
 }
 
-/// Declarative navigation source specification.
+/// Declarative broadcast-navigation source specification for state providers.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum NavigationSourceSpec {
+pub enum BroadcastNavigationSourceSpec {
     RinexNav(RinexNavSourceSpec),
 }
 
-/// Declarative navigation-data specification for signal synthesis.
+/// Declarative navigation-message specification for signal synthesis.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum NavigationDataSpec {
-    /// No navigation-data bit source is configured.
+pub enum NavigationMessageSpec {
+    /// No navigation-message bit source is configured.
     None,
-    /// Navigation data is sourced from a RINEX Navigation file.
+    /// Navigation messages are sourced from a RINEX Navigation file.
     RinexNav(RinexNavSourceSpec),
 }
 
@@ -537,8 +537,8 @@ mod tests {
         ]))
     }
 
-    fn navigation_data() -> NavigationDataSpec {
-        NavigationDataSpec::None
+    fn navigation_message() -> NavigationMessageSpec {
+        NavigationMessageSpec::None
     }
 
     fn output_for(block_spec: BlockSpec) -> OutputSpec {
@@ -558,7 +558,7 @@ mod tests {
         let block_spec = block_spec();
         let signals = signals();
         let state_provider = state_provider();
-        let navigation_data = navigation_data();
+        let navigation_message = navigation_message();
         let output = output_for(block_spec);
 
         let scenario = RuntimeScenario::new(
@@ -569,7 +569,7 @@ mod tests {
             EarthOrientationSpec::RotationOnly,
             signals.clone(),
             state_provider.clone(),
-            navigation_data.clone(),
+            navigation_message.clone(),
             output.clone(),
         )
         .unwrap();
@@ -579,15 +579,15 @@ mod tests {
         assert_eq!(scenario.block_spec(), block_spec);
         assert_eq!(scenario.signals(), signals);
         assert_eq!(scenario.state_provider(), &state_provider);
-        assert_eq!(scenario.navigation_data(), &navigation_data);
+        assert_eq!(scenario.navigation_message(), &navigation_message);
         assert_eq!(scenario.output(), &output);
         assert_eq!(scenario.run_block_count(), 2);
     }
 
     #[test]
-    fn runtime_scenario_preserves_navigation_data_spec() {
-        let navigation_data =
-            NavigationDataSpec::RinexNav(RinexNavSourceSpec::new("scenario.nav").unwrap());
+    fn runtime_scenario_preserves_navigation_message_spec() {
+        let navigation_message =
+            NavigationMessageSpec::RinexNav(RinexNavSourceSpec::new("scenario.nav").unwrap());
 
         let scenario = RuntimeScenario::new(
             start_time(),
@@ -597,12 +597,12 @@ mod tests {
             EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
-            navigation_data.clone(),
+            navigation_message.clone(),
             output_for(block_spec()),
         )
         .unwrap();
 
-        assert_eq!(scenario.navigation_data(), &navigation_data);
+        assert_eq!(scenario.navigation_message(), &navigation_message);
     }
 
     #[test]
@@ -691,7 +691,7 @@ mod tests {
                 RuntimeSignalEntry::new(RuntimeSignalId::new(7), signal(2)),
             ],
             state_provider(),
-            navigation_data(),
+            navigation_message(),
             output_for(block_spec()),
         );
 
@@ -717,7 +717,7 @@ mod tests {
                 RuntimeSignalEntry::new(RuntimeSignalId::new(2), duplicate_spec),
             ],
             state_provider(),
-            navigation_data(),
+            navigation_message(),
             output_for(block_spec()),
         );
 
@@ -741,7 +741,7 @@ mod tests {
             EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
-            navigation_data(),
+            navigation_message(),
             output_for(block_spec),
         );
 
@@ -765,7 +765,7 @@ mod tests {
             EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
-            navigation_data(),
+            navigation_message(),
             output_for(block_spec()),
         );
 
@@ -786,7 +786,7 @@ mod tests {
             EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
-            navigation_data(),
+            navigation_message(),
             output_for(block_spec()),
         );
 
@@ -809,7 +809,7 @@ mod tests {
             EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
-            navigation_data(),
+            navigation_message(),
             output_for(block_spec),
         )
         .unwrap();
@@ -831,7 +831,7 @@ mod tests {
             EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
-            navigation_data(),
+            navigation_message(),
             output_for(block_spec),
         );
 
@@ -855,7 +855,7 @@ mod tests {
             EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
-            navigation_data(),
+            navigation_message(),
             output_for(block_spec()),
         );
 
@@ -878,7 +878,7 @@ mod tests {
             EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
-            navigation_data(),
+            navigation_message(),
             output_for(block_spec()),
         );
 
@@ -901,7 +901,7 @@ mod tests {
             EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
-            navigation_data(),
+            navigation_message(),
             output_for(block_spec()),
         )
         .unwrap();
@@ -920,7 +920,7 @@ mod tests {
             EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
-            navigation_data(),
+            navigation_message(),
             output_for(block_spec()),
         )
         .unwrap();
@@ -942,7 +942,7 @@ mod tests {
             EarthOrientationSpec::RotationOnly,
             signals(),
             provider_with_missing_state,
-            navigation_data(),
+            navigation_message(),
             output_for(block_spec()),
         );
 
@@ -974,7 +974,7 @@ mod tests {
             EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
-            navigation_data(),
+            navigation_message(),
             file_output,
         )
         .unwrap();
@@ -986,7 +986,7 @@ mod tests {
             EarthOrientationSpec::RotationOnly,
             signals(),
             state_provider(),
-            navigation_data(),
+            navigation_message(),
             tcp_output,
         )
         .unwrap();

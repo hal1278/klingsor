@@ -34,18 +34,13 @@ signal-code-specific detail は signal synthesis model の責務である.
 
 time-varying receive state は `SignalBlockStateProvider` が block ごとに供給する.
 
-```rust
-pub trait SignalBlockStateProvider {
-    fn fill_block_states(
-        &mut self,
-        epoch: BlockEpoch,
-        out: &mut [SignalBlockState],
-    ) -> anyhow::Result<()>;
-}
-```
-
 `SignalBlockStateProvider` は live object である.
 `SignalBlockStateProvider` は waveform synthesis を行わない.
+
+`SignalBlockState` へ送信時刻を入れず generic RF receive state のまま保つため, `SignalBlockStateProvider` は `BlockEpoch` に対して dense order の `SignalBlockState` と並列に per-signal SV transmission timing (`Option<GpstTime>`) も供給する (`BroadcastEphemeris` は $t_{\mathrm{sv,L1}}$, `Explicit` は `None`).
+これにより `CodeSynthesisInputProvider` は幾何計算を重複させずに LNAV ビット位置を解決できる.
+両出力の要素数は `ProviderTopology.signals` の長さと一致しなければならず, 不一致は explicit error とする.
+2 つの mutable slice で受けるか参照ラッパ構造体で束ねるかといった具体的な Rust signature は実装側で決める.
 
 provider family には explicit input, physical simulation, scripted state generation, interactive control などがあり得る.
 current scope では explicitly specified input に基づく provider family を `Explicit` と呼ぶ.
@@ -96,7 +91,7 @@ pub struct ExplicitInitialStateEntry {
 
 pub struct BroadcastEphemerisProviderSpec {
     pub receiver: ReceiverSpec,
-    pub navigation_source: NavigationSourceSpec,
+    pub navigation_source: BroadcastNavigationSourceSpec,
 }
 
 pub struct ReceiverSpec {
@@ -104,7 +99,7 @@ pub struct ReceiverSpec {
     // Field representation is defined by implementation.
 }
 
-pub enum NavigationSourceSpec {
+pub enum BroadcastNavigationSourceSpec {
     RinexNav(RinexNavSourceSpec),
 }
 
@@ -141,6 +136,7 @@ pub struct RinexNavSourceSpec {
 
 geometric range and range rate は frame model の geometry computation に従い, canonical frame `Inertial` で計算する.
 `ReceiverSpec` の `Ecef` coordinate は frame model の Earth orientation で `Inertial` へ変換する.
+ephemeris selection, satellite clock, $T_{GD}$, and block-average Doppler の契約は `navigation_data_model.md` に従う.
 
 この provider は waveform synthesis を行わない.
 この provider は LNAV word layout や data bit modulation を所有しない.

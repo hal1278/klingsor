@@ -240,6 +240,9 @@ ProviderSignalEntry
 ExplicitInitialStateEntry
 ```
 
+現時点では `Entry` は `RuntimeSignalId` をキーに持つ mapping entry に使用している.
+単独で意味を持つ domain record (例: `LnavEphemeris`) には付けない.
+
 #### `Config` / `Spec` / `State` boundary
 
 `Config`, `Spec`, `State` は明確に分離する.

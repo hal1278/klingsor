@@ -93,7 +93,7 @@ config field mapping は次である.
 | `rf_channel.lo_frequency_hz` | `RfChannelSpec.lo_frequency_hz` |
 | `earth_orientation: rotation_only` | `EarthOrientationSpec::RotationOnly` |
 | `receiver` | `ReceiverSpec` |
-| `navigation.rinex_nav` | `NavigationSourceSpec::RinexNav` |
+| `navigation.rinex_nav` | `BroadcastNavigationSourceSpec::RinexNav` and `NavigationMessageSpec::RinexNav` |
 | `navigation.messages` | navigation message filter |
 | `signals[*]` | `RuntimeSignalEntry.spec` |
 | normalized signal order | `RuntimeScenario.signals` order |
@@ -143,6 +143,7 @@ validation rules は次である.
 - unknown signal に対する explicit initial state は validation error とする.
 - 同一 signal に対する duplicate explicit initial state は validation error とする.
 - missing explicit initial state は validation error とする.
+- `state_provider.kind: explicit` で `navigation` が省略された場合, `RuntimeScenario.navigation_message` は `NavigationMessageSpec::None` とする. `explicit` で `navigation` を指定した場合は validation error とする.
 - `doppler_hz`, `code_phase_chips`, `carrier_phase_cycles`, `amplitude` は finite value として parse できなければならない.
 
 `ExplicitInitialStateEntry.id` は normalized `RuntimeSignalId` を使う.
@@ -156,8 +157,8 @@ validation rules は次である.
 
 - `start_time` は supported time representation から GPST へ normalize できなければならない.
 - `receiver` は supported coordinate frame から `ReceiverSpec` へ normalize できなければならない.
-- `navigation.rinex_nav` は readable file path として validate する.
-- accepted navigation message type は first target では `lnav` だけである.
+- `navigation.rinex_nav` は readable file path として validate し, `BroadcastNavigationSourceSpec::RinexNav` と `NavigationMessageSpec::RinexNav` の両方へ対応付ける.
+- `navigation.messages` は required であり, first target では `[lnav]` だけを受け付ける (省略・空・未対応値は validation error).
 - accepted RINEX Navigation version は 3.0x と 4.0x である.
   それ以外の version は validation error とする.
 - RINEX 3.0x では GPS (`G`) と QZSS (`J`) の navigation record を LNAV record として読む.
@@ -170,8 +171,9 @@ validation rules は次である.
 - missing RINEX Navigation record は validation error とする.
 - non-finite broadcast navigation value は validation error とする.
 
-first implementation may reject moving receivers, non-zero receiver clock drift, unsupported RINEX versions, unsupported navigation message types, unhealthy satellites, and constellations other than GPS/QZSS.
+first implementation may reject moving receivers, non-zero receiver clock drift, unsupported RINEX versions, unsupported navigation message types, and constellations other than GPS/QZSS.
 rejection must be explicit.
+`sv_health != 0` の扱いは `../architecture/models/navigation_data_model.md` に従い, current scope では警告を出してそのまま放送する.
 
 ## Earth Orientation Validation
 

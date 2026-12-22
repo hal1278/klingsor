@@ -46,7 +46,7 @@ pub enum CodeSynthesisInput {
 }
 
 pub struct L1CaSynthesisInput {
-    // Supplies LNAV data sign as a function of absolute sample index or segment.
+    // Constant data sign or starting code epoch in 20 ms bit plus consecutive LNAV bit signs.
 }
 ```
 
@@ -56,43 +56,24 @@ pub struct L1CaSynthesisInput {
 
 `CodeSynthesisInputProvider` は block ごとに code-specific synthesis input を供給する live object である.
 
-```rust
-impl CodeSynthesisInputProvider {
-    pub fn new(
-        signals: &[SignalSpec],
-        navigation_data: Option<&BroadcastNavigationData>,
-        start_time: GpstTime,
-        block_spec: BlockSpec,
-    ) -> anyhow::Result<Self>;
-
-    pub fn fill_block_inputs(
-        &mut self,
-        epoch: BlockEpoch,
-        out: &mut [CodeSynthesisInput],
-    ) -> anyhow::Result<()>;
-}
-```
-
-`signals` の順序は runtime signal inventory の dense order と一致する.
+構築時には dense order の `signals: &[SignalSpec]`, 任意の共有 `BroadcastNavigationData`, および `BlockSpec` を受け取り, どの signal にどの code-specific synthesis input が必要かを内部で解決する.
 `CodeSynthesisInputProvider` は `RuntimeSignalEntry` や `ProviderTopology` を受け取らない.
-
-どの signal にどの code-specific synthesis input が必要かは, construction 時に `CodeSynthesisInputProvider` 内で解決する.
-engine は `CodeSynthesisInputProvider` と input buffer を所有し, block ごとに呼ぶ.
+engine は `CodeSynthesisInputProvider` と input buffer を所有し, block ごとに `BlockEpoch`, dense order の `SignalBlockState` slice, dense order の `tx_times` (`Option<GpstTime>`) slice を渡して `out` (`CodeSynthesisInput` slice) を更新させる.
 engine は code-specific synthesis input の内容を解釈しない.
 
-navigation message の内容, つまり LNAV subframe and word の生成は navigation data の責務である.
-`CodeSynthesisInputProvider` は navigation message bit を signal ごとの synthesis input へ対応付ける.
-`BroadcastNavigationData` は navigation data が定義する normalized broadcast navigation record の集合である.
+navigation message の内容, つまり LNAV subframe and word の生成および ephemeris selection の契約は `navigation_data_model.md` が所有する.
+`CodeSynthesisInputProvider` は `SignalBlockState` と各信号の SV transmission timing (`tx_times` の対応要素) から, 該当 block が覆う連続 LNAV ビット符号列 (浮動小数点境界での配列外を防ぐための上限側 1 ビットの安全余裕を含む) を `out` へ in-place で詰める.
+信号ごとの現在 30 秒フレームキャッシュと `bit_signs` 領域の再利用により, 定常 block loop でヒープ確保を行わない.
 
-`navigation_data` が無い run は synthetic waveform test であり, data bit を固定した input を供給する.
-measurement-capable scenario では `navigation_data` を必須とする.
+`NavigationMessageSpec::None` の run (`Explicit` またはデータなし幾何テストの `BroadcastEphemeris`) では, data bit を固定した input (`+1.0`) を供給する.
+`NavigationMessageSpec::RinexNav` などで航法メッセージ生成が有効であるにもかかわらず, 該当信号の `tx_times` 要素が `None` の場合 (`Explicit` provider との組合せ等) は explicit error とする.
 
 `CodeSynthesisInputProvider` は block ごとに input を差し替えられる boundary である.
 将来の navigation message 差し替え, data bit error injection, interactive control は, この provider の variant として追加する.
 `WaveformSynthesizer` の API は変更しない.
 
 `CodeSynthesisInputProvider` は waveform synthesis を行わない.
-`out.len()` は `block_spec.block_samples` と一致しなければならない.
+`states.len()`, `tx_times.len()`, and `out.len()` はいずれも `signals.len()` (dense signal order) と一致しなければならない.
 一致しない場合は error とする.
 
 ## IF Carrier
@@ -157,7 +138,9 @@ L1 C/A の data sign は current scope では LNAV data bit simulation によっ
 public generic `SignalBlockState` へ data bit を追加しない.
 
 L1 C/A synthesis は block 内で data bit transition が起きる場合を扱う.
-1 block が 20 ms の LNAV bit boundary をまたぐ場合でも, block 全体に単一 data bit を仮定しない.
+1 block が 20 ms の LNAV bit boundary (および 6 s subframe / 30 s frame boundary) をまたぐ場合でも, block 全体に単一 data bit を仮定しない.
+PRN chip index と LNAV data bit index は同一の連続コードチップカウンタ (コードドップラー込み) から導出し, コードエポック境界とビット境界の乖離を防ぐ.
+`CodeSynthesisInputProvider` はブロック上限の境界丸めに対応できるよう 1 ビットの余裕を含めて連続ビット列を供給する.
 
 LNAV data bit source は signal synthesis model 側の code-specific input である.
 RINEX Navigation file の parsing and broadcast ephemeris normalization は signal synthesis model の責務ではない.

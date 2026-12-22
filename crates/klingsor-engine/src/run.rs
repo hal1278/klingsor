@@ -128,8 +128,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        BroadcastEphemerisProviderSpec, ExplicitInitialStateEntry, ExplicitProviderSpec,
-        ExplicitSignalBlockStateProvider, NavigationDataSpec, NavigationSourceSpec,
+        BroadcastEphemerisProviderSpec, BroadcastNavigationSourceSpec, ExplicitInitialStateEntry,
+        ExplicitProviderSpec, ExplicitSignalBlockStateProvider, NavigationMessageSpec,
         OutputCodecSpec, OutputSpec, PacketizationSpec, ProviderTopology, ReceiverSpec,
         RinexNavSourceSpec, RuntimeSignalEntry, RuntimeSignalId, TransportSpec,
     };
@@ -235,7 +235,7 @@ mod tests {
                 .map(|(id, spec)| RuntimeSignalEntry::new(RuntimeSignalId::new(*id), *spec))
                 .collect(),
             explicit_state_provider_spec(states),
-            NavigationDataSpec::None,
+            NavigationMessageSpec::None,
             output_with_file_path("out.iq"),
         )
         .unwrap()
@@ -510,7 +510,7 @@ mod tests {
                 gps_signal(1),
             )],
             explicit_state_provider_spec(&[(1, state(1.0))]),
-            NavigationDataSpec::None,
+            NavigationMessageSpec::None,
             output_with_file_path("no/such/directory/out.iq"),
         )
         .unwrap();
@@ -525,7 +525,7 @@ mod tests {
                 gps_signal(1),
             )],
             explicit_state_provider_spec(&[(1, state(1.0))]),
-            NavigationDataSpec::None,
+            NavigationMessageSpec::None,
             OutputSpec::new(
                 OutputCodecSpec::PocketSdrInt8x2,
                 PacketizationSpec::new(block_spec(), block_spec().block_samples()).unwrap(),
@@ -556,9 +556,9 @@ mod tests {
             )],
             SignalBlockStateProviderSpec::BroadcastEphemeris(BroadcastEphemerisProviderSpec::new(
                 receiver,
-                NavigationSourceSpec::RinexNav(rinex_nav.clone()),
+                BroadcastNavigationSourceSpec::RinexNav(rinex_nav.clone()),
             )),
-            NavigationDataSpec::RinexNav(rinex_nav),
+            NavigationMessageSpec::RinexNav(rinex_nav),
             output_with_file_path("out.iq"),
         )
         .unwrap();

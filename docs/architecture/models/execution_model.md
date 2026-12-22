@@ -113,7 +113,7 @@ pub struct RuntimeScenario {
     pub earth_orientation: EarthOrientationSpec,
     pub signals: Vec<RuntimeSignalEntry>,
     pub state_provider: SignalBlockStateProviderSpec,
-    pub navigation_data: NavigationDataSpec,
+    pub navigation_message: NavigationMessageSpec,
     pub output: OutputSpec,
 }
 ```
@@ -133,9 +133,9 @@ block time は `start_time`, `BlockSpec`, and `BlockEpoch.first_sample_index` �
 どの `SignalBlockStateProvider` をどう構築するかを表す declarative specification である.
 live provider は run 開始時に `ProviderTopology` と provider-family-specific spec から構築する.
 
-`RuntimeScenario.navigation_data` は waveform-specific navigation data bit generation に使う declarative specification である.
+`RuntimeScenario.navigation_message` は waveform-specific navigation data bit generation に使う declarative specification である.
 first target は GPS/QZSS L1 C/A LNAV data bit simulation である.
-RINEX Navigation file から normalized broadcast navigation records を構築し, LNAV word and parity generation に使う.
+broadcast navigation data, ephemeris selection, LNAV message generation の契約は `navigation_data_model.md` が定義する.
 
 user-facing config model と `RuntimeScenario` は型として分離する.
 shorthand, default, human-facing representation は validation / normalization 後に runtime model へ変換する.
@@ -157,8 +157,8 @@ control/update path が必要な場合, 更新キーは raw dense position で�
 block ごとの data flow は次の順序を持つ.
 
 1. engine が `BlockEpoch` を進める.
-2. `SignalBlockStateProvider` が block の `SignalBlockState` を供給する.
-3. `CodeSynthesisInputProvider` が block の code-specific synthesis input を dense order で供給する.
+2. `SignalBlockStateProvider` が block の `SignalBlockState` と, 並列出力の per-signal SV transmission timing (`Option<GpstTime>`) を供給する.
+3. `CodeSynthesisInputProvider` が `SignalBlockState` と transmission timing から block の code-specific synthesis input を dense order で供給する.
 4. engine が `RuntimeSignalEntry.spec`, 対応する `SignalBlockState`, and 対応する code-specific synthesis input を `WaveformSynthesizer` に渡す.
 5. `WaveformSynthesizer` が signal ごとの IQ block を生成する.
 6. engine が複数 signal を composite IQ block へ合成する.

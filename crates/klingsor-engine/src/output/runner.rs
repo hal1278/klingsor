@@ -74,7 +74,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        ExplicitInitialStateEntry, ExplicitProviderSpec, NavigationDataSpec, OutputCodecSpec,
+        ExplicitInitialStateEntry, ExplicitProviderSpec, NavigationMessageSpec, OutputCodecSpec,
         PacketizationSpec, RuntimeSignalEntry, RuntimeSignalId, SignalBlockStateProviderSpec,
         TransportSpec,
     };
@@ -132,7 +132,7 @@ mod tests {
                 gps_signal(1),
             )],
             explicit_state_provider_spec(),
-            NavigationDataSpec::None,
+            NavigationMessageSpec::None,
             output,
         )
         .unwrap()

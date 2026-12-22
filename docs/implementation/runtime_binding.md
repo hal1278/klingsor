@@ -59,17 +59,18 @@ semantic identity として外へ出さない.
 5. provider topology の signal に対して supported navigation data が存在することを検査する.
 6. run start に必要な ephemeris selection state を構築する.
 
-unsupported constellation, unsupported signal code, missing broadcast navigation record, unhealthy satellite policy violation, and non-finite navigation value は explicit validation error とする.
+unsupported constellation, unsupported signal code, no eligible broadcast navigation record (対象衛星のレコード不在または全レコードが有効区間外), and non-finite navigation value は explicit validation error とする.
+`sv_health != 0` の扱いは `../architecture/models/navigation_data_model.md` に従い, current scope では警告を出してそのまま軌道・時計評価および LNAV 符号化を行う.
 
 ## Code Synthesis Input Provider Construction
 
 engine run start 時に `CodeSynthesisInputProvider` を 1 回構築する.
 
 1. `RuntimeScenario.signals` から dense order の `SignalSpec` slice を作る.
-2. navigation data がある場合は `klingsor-nav` で `BroadcastNavigationData` へ normalize する.
-3. `CodeSynthesisInputProvider::new(signals, navigation_data, start_time, block_spec)` を呼ぶ.
+2. `RuntimeScenario.navigation_message` に基づき, navigation data がある場合は `klingsor-nav` で `BroadcastNavigationData` へ normalize する (`Explicit` provider と `NavigationMessageSpec::RinexNav` の組合せは構築時に explicit error とする).
+3. `CodeSynthesisInputProvider` を構築する (内部に信号ごとの現在 30 秒フレームキャッシュを持ち, `bit_signs` 領域を in-place 再利用して定常 block loop のヒープ確保を避ける).
 
-`BroadcastEphemerisSignalBlockStateProvider` と `CodeSynthesisInputProvider` が同じ RINEX Navigation source を使う場合, normalize は run start に 1 回だけ行い, 結果を共有してよい.
+`BroadcastEphemerisSignalBlockStateProvider` と `CodeSynthesisInputProvider` が同じ RINEX Navigation source を使う場合, normalize は run start に 1 回だけ行い, `Arc<BroadcastNavigationData>` を共有する.
 
 ## Waveform Synthesizer Construction
 
@@ -87,12 +88,13 @@ engine は hot path allocation を避けるため, run start 時に reusable buf
 minimum buffers は次である.
 
 - provider output 用の `Vec<SignalBlockState>`
-- code-specific synthesis input 用の `Vec<CodeSynthesisInput>`
+- provider transmission timing 用の `Vec<Option<GpstTime>>`
+- code-specific synthesis input 用の `Vec<CodeSynthesisInput>` (in-place 再利用)
 - per-signal synthesis output 用の `Vec<Complex32>`
 - composite IQ block 用の `Vec<Complex32>`
 - output packet buffer
 
-`Vec<SignalBlockState>` の order は `ProviderTopology.signals` と一致する.
+`Vec<SignalBlockState>`, `Vec<Option<GpstTime>>`, and `Vec<CodeSynthesisInput>` の order は `ProviderTopology.signals` と一致する.
 `RuntimeSignalId` を dense array index として使わない.
 
 ## Block Loop
@@ -100,8 +102,8 @@ minimum buffers は次である.
 block loop order は次である.
 
 1. `BlockEpoch` を構築する.
-2. `SignalBlockStateProvider::fill_block_states(epoch, states)` を呼ぶ.
-3. `CodeSynthesisInputProvider::fill_block_inputs(epoch, inputs)` を呼ぶ.
+2. `SignalBlockStateProvider` で `states` と `tx_times` を埋める.
+3. `CodeSynthesisInputProvider::fill_block_inputs(epoch, states, tx_times, inputs)` を呼ぶ.
 4. composite IQ block を clear する.
 5. `RuntimeSignalEntry`, dense-order `SignalBlockState`, and dense-order code-specific synthesis input を組にする.
 6. `WaveformSynthesizer::synthesize_block(spec, state, code_input, signal_out)` を呼ぶ.

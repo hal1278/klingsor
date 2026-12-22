@@ -16,8 +16,8 @@ pub use output::{
 };
 pub use run::BlockLoopState;
 pub use runtime::{
-    EngineError, NavigationDataSpec, NavigationSourceSpec, ReceiverSpec, RinexNavSourceSpec,
-    RuntimeScenario, RuntimeSignalEntry, RuntimeSignalId,
+    BroadcastNavigationSourceSpec, EngineError, NavigationMessageSpec, ReceiverSpec,
+    RinexNavSourceSpec, RuntimeScenario, RuntimeSignalEntry, RuntimeSignalId,
 };
 pub use state_provider::{
     BroadcastEphemerisProviderSpec, BroadcastEphemerisSignalBlockStateProvider,

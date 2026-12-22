@@ -17,4 +17,5 @@
 - `models/signal_synthesis_model.md`: signal synthesis model
 - `models/output_model.md`: output model
 - `models/frame_model.md`: coordinate frame and time scale model
+- `models/navigation_data_model.md`: broadcast navigation data, selection, timing, and LNAV generation model
 - `crate_mapping.md`: architecture model と crate 責務の対応

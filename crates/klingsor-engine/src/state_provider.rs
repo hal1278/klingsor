@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use klingsor_domain::{BlockEpoch, BlockSpec, GpstTime, SignalBlockState};
 use klingsor_nav::EarthOrientationSpec;
 
-use crate::runtime::{EngineError, NavigationSourceSpec, ReceiverSpec, RuntimeSignalId};
+use crate::runtime::{BroadcastNavigationSourceSpec, EngineError, ReceiverSpec, RuntimeSignalId};
 use crate::topology::ProviderTopology;
 
 /// Declarative provider specification.
@@ -49,13 +49,16 @@ impl ExplicitInitialStateEntry {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BroadcastEphemerisProviderSpec {
     pub receiver: ReceiverSpec,
-    pub navigation_source: NavigationSourceSpec,
+    pub navigation_source: BroadcastNavigationSourceSpec,
 }
 
 impl BroadcastEphemerisProviderSpec {
     /// Creates a broadcast-ephemeris provider specification.
     #[must_use]
-    pub const fn new(receiver: ReceiverSpec, navigation_source: NavigationSourceSpec) -> Self {
+    pub const fn new(
+        receiver: ReceiverSpec,
+        navigation_source: BroadcastNavigationSourceSpec,
+    ) -> Self {
         Self {
             receiver,
             navigation_source,
@@ -200,7 +203,7 @@ impl SignalBlockStateProvider for BroadcastEphemerisSignalBlockStateProvider {
 mod tests {
     use super::*;
     use crate::runtime::RuntimeSignalEntry;
-    use crate::runtime::{NavigationSourceSpec, ReceiverSpec, RinexNavSourceSpec};
+    use crate::runtime::{BroadcastNavigationSourceSpec, ReceiverSpec, RinexNavSourceSpec};
     use crate::topology::ProviderTopology;
     use klingsor_domain::{
         BlockSpec, Constellation, GpstTime, SampleRateHz, SatelliteId, SignalCode, SignalSpec,
@@ -242,8 +245,9 @@ mod tests {
     #[test]
     fn broadcast_ephemeris_provider_spec_preserves_receiver_and_navigation_source_specs() {
         let receiver = ReceiverSpec::from_ecef_meters(1.0, 2.0, 3.0).unwrap();
-        let navigation_source =
-            NavigationSourceSpec::RinexNav(RinexNavSourceSpec::new("scenario.nav").unwrap());
+        let navigation_source = BroadcastNavigationSourceSpec::RinexNav(
+            RinexNavSourceSpec::new("scenario.nav").unwrap(),
+        );
 
         let spec = SignalBlockStateProviderSpec::BroadcastEphemeris(
             BroadcastEphemerisProviderSpec::new(receiver, navigation_source.clone()),
@@ -262,8 +266,9 @@ mod tests {
     fn broadcast_ephemeris_provider_skeleton_reaches_not_implemented_boundary() {
         let topology = topology();
         let receiver = ReceiverSpec::from_ecef_meters(1.0, 2.0, 3.0).unwrap();
-        let navigation_source =
-            NavigationSourceSpec::RinexNav(RinexNavSourceSpec::new("scenario.nav").unwrap());
+        let navigation_source = BroadcastNavigationSourceSpec::RinexNav(
+            RinexNavSourceSpec::new("scenario.nav").unwrap(),
+        );
         let spec = BroadcastEphemerisProviderSpec::new(receiver, navigation_source);
 
         let result = BroadcastEphemerisSignalBlockStateProvider::new(
