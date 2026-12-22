@@ -92,6 +92,17 @@ signal の reception time を基準に light-time equation を解き, transmissi
 Earth rotation during signal propagation, つまり Sagnac effect は `Inertial` で計算することにより含まれる.
 別の Sagnac correction term を追加しない.
 
+light-time equation の解は幾何だけで決まる transmission time とし, satellite clock, $T_{GD}$, atmospheric delay を含めない.
+解の残差は `1e-16 s` (約 30 nm) 以下とする.
+
+geometric range は reception time の receiver position と transmission time の transmitter position の距離とする.
+range rate は geometric range の reception time に対する微分とする.
+この定義は `navigation_data_model.md` のブロック平均ドップラーと整合する.
+視線方向の相対速度とは transmission time の進み方の分だけ異なり, その差は GNSS 衛星で数 mm/s に達する.
+
+frame-tagged value は有限性を検査しない.
+light-time equation を解く側が, 非有限の position and velocity, 一致する 2 点, 収束しない反復を明示的な error とする.
+
 broadcast ephemeris に含まれる satellite clock correction and relativistic clock correction は navigation data の責務である.
 receiver clock model は state model の provider assumption に従う.
 
@@ -101,4 +112,6 @@ MRTKLIB 由来の satellite position fixture は `Ecef` で比較する.
 `Inertial` への変換前の値を比較対象とする.
 
 geometric range and range rate は MRTKLIB の Sagnac correction を含む計算と比較してよい.
-MRTKLIB の Sagnac correction は first-order approximation であるため, 許容誤差を fixture とともに記録する.
+MRTKLIB の Sagnac correction は first-order approximation であるため, `geodist` の range との差は `0.5 mm` まで許容する.
+range rate は, light-time equation を満たす `geodist` の range を reception time で中心差分した値と比較し, `1e-6 m/s` まで許容する.
+MRTKLIB の single point positioning が Doppler 残差に使う range rate 式は基準にしない. この式の Earth rotation 項は `geodist` の微分と符号が逆である.
