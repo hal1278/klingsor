@@ -1,4 +1,5 @@
 mod assignment;
+mod chip_counter;
 mod code;
 mod synth;
 

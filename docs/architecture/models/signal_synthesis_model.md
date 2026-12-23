@@ -45,8 +45,12 @@ pub enum CodeSynthesisInput {
     L1Ca(L1CaSynthesisInput),
 }
 
-pub struct L1CaSynthesisInput {
-    // Constant data sign or starting code epoch in 20 ms bit plus consecutive LNAV bit signs.
+pub enum L1CaSynthesisInput {
+    Constant(f32),
+    LnavBits {
+        initial_code_epoch_in_bit: u8, // 0..20
+        bit_signs: Vec<f32>,
+    },
 }
 ```
 
@@ -140,6 +144,7 @@ public generic `SignalBlockState` へ data bit を追加しない.
 L1 C/A synthesis は block 内で data bit transition が起きる場合を扱う.
 1 block が 20 ms の LNAV bit boundary (および 6 s subframe / 30 s frame boundary) をまたぐ場合でも, block 全体に単一 data bit を仮定しない.
 PRN chip index と LNAV data bit index は同一の連続コードチップカウンタ (コードドップラー込み) から導出し, コードエポック境界とビット境界の乖離を防ぐ.
+`initial_code_epoch_in_bit` が `0..20` の範囲外の場合, または `bit_signs` が block の最終 sample まで覆わない場合は synthesis error とする.
 `CodeSynthesisInputProvider` はブロック上限の境界丸めに対応できるよう 1 ビットの余裕を含めて連続ビット列を供給する.
 
 LNAV data bit source は signal synthesis model 側の code-specific input である.

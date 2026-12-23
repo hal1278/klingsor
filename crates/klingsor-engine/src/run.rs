@@ -1,5 +1,5 @@
 use klingsor_domain::{BlockEpoch, BlockSpec, RfChannelSpec, SignalBlockState};
-use klingsor_waveform::WaveformSynthesizer;
+use klingsor_waveform::{CodeSynthesisInput, WaveformSynthesizer};
 use num_complex::Complex32;
 
 use crate::output::OutputRunnerState;
@@ -67,7 +67,12 @@ where
 
         for (signal, state) in self.topology.signals.iter().zip(&self.provider_states) {
             self.waveform_synthesizer
-                .synthesize_block(&signal.spec, state, &mut self.signal_iq)
+                .synthesize_block(
+                    &signal.spec,
+                    state,
+                    &CodeSynthesisInput::default(),
+                    &mut self.signal_iq,
+                )
                 .map_err(|source| EngineError::WaveformSynthesis { source })?;
 
             for (composite_sample, signal_sample) in out.iter_mut().zip(&self.signal_iq) {

@@ -1,7 +1,7 @@
 //! Ideal waveform synthesis for simulator signal blocks.
 //!
-//! This crate owns signal-code dispatch, nominal parameter lookup, and L1 C/A
-//! waveform generation. It does not own runtime signal inventory, providers,
+//! This crate owns signal-code dispatch, nominal parameter lookup, code-specific
+//! synthesis input, and L1 C/A waveform generation. It does not own runtime signal inventory, providers,
 //! engine execution, output, or CLI configuration.
 
 use core::fmt;
@@ -12,7 +12,10 @@ use klingsor_domain::{
 use num_complex::Complex32;
 
 mod catalog;
+mod code_input;
 mod l1ca;
+
+pub use code_input::{CodeSynthesisInput, L1CaSynthesisInput};
 
 /// Live object that synthesizes waveform blocks from static signal identity and
 /// block-local receive state.
@@ -35,11 +38,13 @@ impl WaveformSynthesizer {
     /// Synthesizes one signal block into `out`.
     ///
     /// The carrier is generated at the IF frequency
-    /// `nominal signal frequency - lo_frequency_hz + doppler_hz`.
+    /// `nominal signal frequency - lo_frequency_hz + doppler_hz`, and the code
+    /// runs at the nominal rate scaled by `1 + doppler_hz / nominal signal frequency`.
     pub fn synthesize_block(
         &mut self,
         spec: &SignalSpec,
         state: &SignalBlockState,
+        code_input: &CodeSynthesisInput,
         out: &mut [Complex32],
     ) -> Result<(), WaveformSynthesisError> {
         let expected = self.block_spec.block_samples();
@@ -48,25 +53,24 @@ impl WaveformSynthesizer {
             return Err(WaveformSynthesisError::OutputBufferLengthMismatch { expected, actual });
         }
 
-        let parameters = catalog::lookup_nominal_parameters(spec)?;
+        let parameters = catalog::lookup_nominal_parameters(spec.code);
         let carrier_hz = self.if_carrier_hz(parameters.carrier_hz, state.doppler_hz)?;
 
-        match spec.code {
-            SignalCode::L1CA => {
+        match (spec.code, code_input) {
+            (SignalCode::L1CA, CodeSynthesisInput::L1Ca(input)) => {
                 let assignment = l1ca::L1CaAssignment::for_satellite(spec.satellite)
                     .ok_or_else(|| unsupported_assignment(spec))?;
                 l1ca::synthesize_block(
                     self.block_spec,
                     assignment,
+                    parameters,
                     state,
+                    input,
                     carrier_hz,
-                    parameters.code_rate_chips_per_second,
                     out,
-                );
+                )
             }
         }
-
-        Ok(())
     }
 
     /// Returns the IF carrier frequency, rejecting values outside the complex
@@ -118,6 +122,12 @@ pub enum WaveformSynthesisError {
         carrier_hz: f64,
         sample_rate_hz: u64,
     },
+    /// Code phase must be finite and, with LNAV bits, not precede the first bit.
+    InvalidCodePhase { code_phase_chips: f64 },
+    /// The initial code epoch must lie within one LNAV bit (`0..20`).
+    InitialCodeEpochOutOfRange { initial_code_epoch_in_bit: u8 },
+    /// The LNAV bit signs end before the last sample of the block.
+    InsufficientBitSigns { required: usize, actual: usize },
 }
 
 impl fmt::Display for WaveformSynthesisError {
@@ -144,6 +154,19 @@ impl fmt::Display for WaveformSynthesisError {
             } => write!(
                 f,
                 "IF carrier frequency is outside the Nyquist range: carrier_hz={carrier_hz}, sample_rate_hz={sample_rate_hz}"
+            ),
+            Self::InvalidCodePhase { code_phase_chips } => {
+                write!(f, "invalid code phase: {code_phase_chips} chips")
+            }
+            Self::InitialCodeEpochOutOfRange {
+                initial_code_epoch_in_bit,
+            } => write!(
+                f,
+                "initial code epoch must be less than 20: {initial_code_epoch_in_bit}"
+            ),
+            Self::InsufficientBitSigns { required, actual } => write!(
+                f,
+                "block needs {required} LNAV bit signs, got {actual}"
             ),
         }
     }
@@ -214,7 +237,7 @@ mod tests {
         state: SignalBlockState,
     ) -> Result<Vec<Complex32>, WaveformSynthesisError> {
         let mut out = output();
-        synthesizer.synthesize_block(&spec, &state, &mut out)?;
+        synthesizer.synthesize_block(&spec, &state, &CodeSynthesisInput::default(), &mut out)?;
         Ok(out)
     }
 
@@ -237,7 +260,12 @@ mod tests {
         let mut out = vec![Complex32::new(0.0, 0.0); block_spec().block_samples() - 1];
 
         assert_eq!(
-            synthesizer().synthesize_block(&gps(1), &default_state(), &mut out),
+            synthesizer().synthesize_block(
+                &gps(1),
+                &default_state(),
+                &CodeSynthesisInput::default(),
+                &mut out
+            ),
             Err(WaveformSynthesisError::OutputBufferLengthMismatch {
                 expected: block_spec().block_samples(),
                 actual: block_spec().block_samples() - 1,
