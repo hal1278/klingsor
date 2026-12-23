@@ -54,6 +54,8 @@ effects:
   awgn_seed: 12345
 ```
 
+config file 内の相対 path (`navigation.rinex_nav`, `output.transport.path`) は, config file がある directory を起点に解決する.
+
 `signals` と `state_provider` は分離する.
 `signals` は static signal identity を表す.
 `state_provider` は provider family と初期条件または navigation-derived state source を表す.
@@ -123,6 +125,7 @@ normalization rules は次である.
   GPS は `1` から `32`, QZSS は `193` から `202` とする.
 - QZSS の `satellite: 1` のような RINEX satellite number は PRN として補正せず validation error とする.
 - duplicate `SignalSpec` は validation error とする.
+- 空の `signals` は validation error とする.
 
 `RuntimeSignalId` は normalization 中に採番する.
 `RuntimeSignalId` は config に書かせない.
@@ -135,6 +138,7 @@ assignment order は deterministic でなければならない.
 `state_provider.kind` は current scope では `explicit` と `broadcast_ephemeris` を受け付ける.
 
 `state_provider.explicit.states` は signal identity によって `signals` と照合する.
+各 entry は signal identity (`constellation`, `satellite`, `code`) と `doppler_hz`, `code_phase_chips`, `carrier_phase_cycles`, `amplitude` を持つ.
 normalize 後の結果は `ExplicitProviderSpec` である.
 
 validation rules は次である.
@@ -174,6 +178,8 @@ validation rules は次である.
 first implementation may reject moving receivers, non-zero receiver clock drift, unsupported RINEX versions, unsupported navigation message types, and constellations other than GPS/QZSS.
 rejection must be explicit.
 `sv_health != 0` の扱いは `../architecture/models/navigation_data_model.md` に従い, current scope では警告を出してそのまま放送する.
+
+`receiver.clock_bias_s` と `receiver.clock_drift_s_per_s` は, runtime model に対応する field がないため, current scope では `0` だけを受け付ける.
 
 ## Earth Orientation Validation
 
