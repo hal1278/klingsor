@@ -1,25 +1,10 @@
 use core::fmt;
 use std::collections::BTreeMap;
 
-use klingsor_domain::{GpstTime, SatelliteId, ATTOSECONDS_PER_SECOND};
+use klingsor_domain::{GpstTime, SatelliteId};
 
 use crate::lnav::{validate_and_insert_lnav, LnavEphemeris};
-
-fn format_toe(toe: GpstTime) -> String {
-    match toe.to_week_tow() {
-        Some((week, tow)) => {
-            let as_val = tow.as_attoseconds();
-            let whole_s = as_val / ATTOSECONDS_PER_SECOND;
-            let rem_as = as_val % ATTOSECONDS_PER_SECOND;
-            if rem_as == 0 {
-                format!("week {week}, tow {whole_s} s")
-            } else {
-                format!("week {week}, tow {whole_s}.{rem_as:018} s")
-            }
-        }
-        None => format!("{} as", toe.attoseconds_since_epoch()),
-    }
-}
+use crate::time::WeekTowDisplay;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum BroadcastNavigationWarning {
@@ -53,7 +38,7 @@ impl fmt::Display for BroadcastNavigationWarning {
                 "duplicate {:?} PRN {} ({}, iode={iode}, iodc={iodc}) differs in `{field}` but quantizes to the same LNAV integer",
                 sat.constellation,
                 sat.number,
-                format_toe(*toe)
+                WeekTowDisplay(*toe)
             ),
             Self::DuplicateOptionalMetadataMerged {
                 sat,
@@ -66,7 +51,7 @@ impl fmt::Display for BroadcastNavigationWarning {
                 "duplicate {:?} PRN {} ({}, iode={iode}, iodc={iodc}) merged optional `{field}` metadata",
                 sat.constellation,
                 sat.number,
-                format_toe(*toe)
+                WeekTowDisplay(*toe)
             ),
         }
     }
@@ -145,7 +130,7 @@ impl fmt::Display for BroadcastNavigationError {
                 "conflicting duplicate {:?} PRN {} ({}, iode={iode}, iodc={iodc}) in `{field}`",
                 sat.constellation,
                 sat.number,
-                format_toe(*toe)
+                WeekTowDisplay(*toe)
             ),
         }
     }
@@ -221,29 +206,5 @@ impl BroadcastNavigationData {
         let start = self.lnav_ephemerides.partition_point(|eph| eph.sat < sat);
         let end = self.lnav_ephemerides.partition_point(|eph| eph.sat <= sat);
         &self.lnav_ephemerides[start..end]
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use klingsor_domain::{GpstDuration, SECONDS_PER_WEEK};
-
-    #[test]
-    fn format_toe_preserves_exact_integer_and_sub_second_attoseconds() {
-        assert_eq!(
-            format_toe(GpstTime::from_week_seconds(2427, 273_600.0).unwrap()),
-            "week 2427, tow 273600 s"
-        );
-        let just_before_week_boundary = GpstTime::from_seconds_since_epoch(SECONDS_PER_WEEK)
-            - GpstDuration::from_attoseconds(1);
-        assert_eq!(
-            format_toe(just_before_week_boundary),
-            "week 0, tow 604799.999999999999999999 s"
-        );
-        assert_eq!(
-            format_toe(GpstTime::from_attoseconds_since_epoch(-1)),
-            "-1 as"
-        );
     }
 }
