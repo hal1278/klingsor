@@ -14,6 +14,8 @@ use num_complex::Complex32;
 mod catalog;
 mod l1ca;
 
+pub use catalog::{lookup_nominal_parameters, NominalSignalParameters};
+
 /// Live object that synthesizes waveform blocks from static signal identity and
 /// block-local receive state.
 #[derive(Debug, Clone)]
