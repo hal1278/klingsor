@@ -2,8 +2,7 @@ use klingsor_domain::{BlockEpoch, BlockSpec, RfChannelSpec, SignalBlockState};
 use klingsor_waveform::WaveformSynthesizer;
 use num_complex::Complex32;
 
-use crate::runtime::EngineError;
-use crate::runtime::RuntimeScenario;
+use crate::runtime::{EngineError, NavigationMessageSpec, RuntimeScenario};
 use crate::state_provider::{
     BroadcastEphemerisSignalBlockStateProvider, ExplicitSignalBlockStateProvider,
     RuntimeSignalBlockStateProvider, SignalBlockStateProvider, SignalBlockStateProviderSpec,
@@ -85,6 +84,12 @@ impl BlockLoopState<RuntimeSignalBlockStateProvider> {
         let topology = ProviderTopology::from_runtime_scenario(scenario);
         let provider = match scenario.state_provider() {
             SignalBlockStateProviderSpec::Explicit(explicit_spec) => {
+                if matches!(
+                    scenario.navigation_message(),
+                    NavigationMessageSpec::Broadcast(_)
+                ) {
+                    return Err(EngineError::ExplicitProviderWithBroadcastNavigationMessage);
+                }
                 RuntimeSignalBlockStateProvider::Explicit(ExplicitSignalBlockStateProvider::new(
                     &topology,
                     explicit_spec,
@@ -114,9 +119,10 @@ impl BlockLoopState<RuntimeSignalBlockStateProvider> {
 
 #[cfg(test)]
 mod tests {
-    use klingsor_nav::EarthOrientationSpec;
+    use klingsor_nav::{BroadcastNavigationData, EarthOrientationSpec};
     use std::cell::RefCell;
     use std::rc::Rc;
+    use std::sync::Arc;
 
     use klingsor_domain::{
         BlockEpoch, BlockSpec, Constellation, GpstDuration, GpstTime, SampleRateHz, SatelliteId,
@@ -128,10 +134,10 @@ mod tests {
 
     use super::*;
     use crate::{
-        BroadcastEphemerisProviderSpec, BroadcastNavigationSourceSpec, ExplicitInitialStateEntry,
-        ExplicitProviderSpec, ExplicitSignalBlockStateProvider, NavigationMessageSpec,
-        OutputCodecSpec, OutputSpec, PacketizationSpec, ProviderTopology, ReceiverSpec,
-        RinexNavSourceSpec, RuntimeSignalEntry, RuntimeSignalId, TransportSpec,
+        BroadcastEphemerisProviderSpec, ExplicitInitialStateEntry, ExplicitProviderSpec,
+        ExplicitSignalBlockStateProvider, NavigationMessageSpec, OutputCodecSpec, OutputSpec,
+        PacketizationSpec, ProviderTopology, ReceiverSpec, RuntimeSignalEntry, RuntimeSignalId,
+        TransportSpec,
     };
 
     fn block_spec() -> BlockSpec {
@@ -541,9 +547,37 @@ mod tests {
     }
 
     #[test]
+    fn scenario_assembly_rejects_explicit_provider_with_broadcast_navigation_message() {
+        let navigation_data = Arc::new(BroadcastNavigationData::empty());
+        let with_broadcast = RuntimeScenario::new(
+            start_time(),
+            valid_scenario_duration(),
+            block_spec(),
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
+            vec![RuntimeSignalEntry::new(
+                RuntimeSignalId::new(1),
+                gps_signal(1),
+            )],
+            explicit_state_provider_spec(&[(1, state(1.0))]),
+            NavigationMessageSpec::Broadcast(navigation_data),
+            output_with_file_path("out.iq"),
+        )
+        .unwrap();
+
+        assert_eq!(
+            BlockLoopState::from_runtime_scenario(&with_broadcast).unwrap_err(),
+            EngineError::ExplicitProviderWithBroadcastNavigationMessage
+        );
+
+        let with_none = scenario(&[(1, gps_signal(1))], &[(1, state(1.0))]);
+        assert!(BlockLoopState::from_runtime_scenario(&with_none).is_ok());
+    }
+
+    #[test]
     fn scenario_assembly_rejects_broadcast_ephemeris_until_live_provider_is_implemented() {
         let receiver = ReceiverSpec::from_ecef_meters(1.0, 2.0, 3.0).unwrap();
-        let rinex_nav = RinexNavSourceSpec::new("scenario.nav").unwrap();
+        let navigation_data = Arc::new(BroadcastNavigationData::empty());
         let scenario = RuntimeScenario::new(
             start_time(),
             valid_scenario_duration(),
@@ -556,9 +590,9 @@ mod tests {
             )],
             SignalBlockStateProviderSpec::BroadcastEphemeris(BroadcastEphemerisProviderSpec::new(
                 receiver,
-                BroadcastNavigationSourceSpec::RinexNav(rinex_nav.clone()),
+                Arc::clone(&navigation_data),
             )),
-            NavigationMessageSpec::RinexNav(rinex_nav),
+            NavigationMessageSpec::Broadcast(navigation_data),
             output_with_file_path("out.iq"),
         )
         .unwrap();

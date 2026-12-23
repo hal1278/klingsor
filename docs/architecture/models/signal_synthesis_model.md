@@ -66,7 +66,7 @@ navigation message の内容, つまり LNAV subframe and word の生成およ�
 信号ごとの現在 30 秒フレームキャッシュと `bit_signs` 領域の再利用により, 定常 block loop でヒープ確保を行わない.
 
 `NavigationMessageSpec::None` の run (`Explicit` またはデータなし幾何テストの `BroadcastEphemeris`) では, data bit を固定した input (`+1.0`) を供給する.
-`NavigationMessageSpec::RinexNav` などで航法メッセージ生成が有効であるにもかかわらず, 該当信号の `tx_times` 要素が `None` の場合 (`Explicit` provider との組合せ等) は explicit error とする.
+`NavigationMessageSpec::Broadcast` などで航法メッセージ生成が有効であるにもかかわらず, 該当信号の `tx_times` 要素が `None` の場合 (`Explicit` provider との組合せ等) は explicit error とする.
 
 `CodeSynthesisInputProvider` は block ごとに input を差し替えられる boundary である.
 将来の navigation message 差し替え, data bit error injection, interactive control は, この provider の variant として追加する.

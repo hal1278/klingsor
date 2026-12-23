@@ -1,12 +1,12 @@
 use core::fmt;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use klingsor_domain::{
     BlockEpochError, BlockSpec, ExactSampleCountError, GpstDuration, GpstTime, RfChannelSpec,
     SignalSpec,
 };
-use klingsor_nav::EarthOrientationSpec;
+use klingsor_nav::{BroadcastNavigationData, EarthOrientationSpec};
 use klingsor_waveform::WaveformSynthesisError;
 
 use crate::output::OutputSpec;
@@ -231,43 +231,11 @@ fn validate_finite_receiver_coordinate(
     Ok(())
 }
 
-/// Declarative RINEX Navigation source specification.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct RinexNavSourceSpec {
-    path: PathBuf,
-}
-
-impl RinexNavSourceSpec {
-    /// Creates a RINEX Navigation source specification.
-    pub fn new(path: impl Into<PathBuf>) -> Result<Self, EngineError> {
-        let path = path.into();
-        if path.as_os_str().is_empty() {
-            return Err(EngineError::EmptyRinexNavPath);
-        }
-
-        Ok(Self { path })
-    }
-
-    /// Returns the configured RINEX Navigation path.
-    #[must_use]
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-/// Declarative broadcast-navigation source specification for state providers.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum BroadcastNavigationSourceSpec {
-    RinexNav(RinexNavSourceSpec),
-}
-
 /// Declarative navigation-message specification for signal synthesis.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum NavigationMessageSpec {
-    /// No navigation-message bit source is configured.
     None,
-    /// Navigation messages are sourced from a RINEX Navigation file.
-    RinexNav(RinexNavSourceSpec),
+    Broadcast(Arc<BroadcastNavigationData>),
 }
 
 fn validate_run_duration(
@@ -365,8 +333,8 @@ pub enum EngineError {
     },
     /// Receiver coordinate value must be finite.
     NonFiniteReceiverCoordinate { component: &'static str, value: f64 },
-    /// RINEX Navigation source path must not be empty.
-    EmptyRinexNavPath,
+    /// Explicit provider cannot be combined with a broadcast navigation message.
+    ExplicitProviderWithBroadcastNavigationMessage,
     /// Broadcast-ephemeris provider does not support a configured signal.
     UnsupportedBroadcastEphemerisSignal { spec: SignalSpec },
     /// Broadcast-ephemeris provider has no state-generation implementation yet.
@@ -447,7 +415,9 @@ impl fmt::Display for EngineError {
                 f,
                 "receiver coordinate must be finite: component={component}, value={value}"
             ),
-            Self::EmptyRinexNavPath => f.write_str("RINEX Navigation source path must not be empty"),
+            Self::ExplicitProviderWithBroadcastNavigationMessage => f.write_str(
+                "explicit state provider cannot be combined with broadcast navigation message",
+            ),
             Self::UnsupportedBroadcastEphemerisSignal { spec } => {
                 write!(f, "unsupported broadcast-ephemeris signal: {spec:?}")
             }
@@ -587,7 +557,7 @@ mod tests {
     #[test]
     fn runtime_scenario_preserves_navigation_message_spec() {
         let navigation_message =
-            NavigationMessageSpec::RinexNav(RinexNavSourceSpec::new("scenario.nav").unwrap());
+            NavigationMessageSpec::Broadcast(Arc::new(BroadcastNavigationData::empty()));
 
         let scenario = RuntimeScenario::new(
             start_time(),
@@ -603,6 +573,74 @@ mod tests {
         .unwrap();
 
         assert_eq!(scenario.navigation_message(), &navigation_message);
+    }
+
+    #[test]
+    fn runtime_scenario_shares_non_empty_broadcast_navigation_data_arc() {
+        let toe = GpstTime::from_week_seconds(2427, 273_600.0).unwrap();
+        let eph = klingsor_nav::LnavEphemeris {
+            sat: SatelliteId::new(Constellation::Gps, 4),
+            iode: 167,
+            iodc: 423,
+            sva: 0,
+            svh: 0,
+            code: 1,
+            flag: Some(false),
+            toe,
+            toc: toe,
+            ttr: Some(GpstTime::from_week_seconds(2427, 266_418.0).unwrap()),
+            a: 5_153.685_520_172_f64.powi(2),
+            e: 3.795_596_887_358e-3,
+            i0: 9.725_226_247_624e-1,
+            omg0: 2.814_728_215_060,
+            omg: -2.898_299_130_729,
+            m0: -4.866_662_817_526e-1,
+            deln: 4.032_667_976_808e-9,
+            omgd: -7.921_401_386_735e-9,
+            idot: -1.103_617_398_666e-10,
+            crc: 223.6875,
+            crs: -146.5,
+            cuc: -7.599_592_208_862e-6,
+            cus: 8.244_067_430_496e-6,
+            cic: 6.519_258_022_308e-8,
+            cis: 3.725_290_298_462e-8,
+            fit: Some(klingsor_nav::LnavFitInterval::Hours(4.0)),
+            f0: 6.236_229_091_883e-5,
+            f1: 7.958_078_640_513e-13,
+            f2: 0.0,
+            tgd: Some(-4.656_612_873_077e-9),
+        };
+        let (nav_data, warnings) = BroadcastNavigationData::from_lnav([eph]).unwrap();
+        assert!(warnings.is_empty());
+        assert_eq!(nav_data.lnav_ephemerides().len(), 1);
+        let nav_arc = Arc::new(nav_data);
+
+        let receiver = ReceiverSpec::from_ecef_meters(1.0, 2.0, 3.0).unwrap();
+        let scenario = RuntimeScenario::new(
+            start_time(),
+            duration_for_samples(10),
+            block_spec(),
+            rf_channel(),
+            EarthOrientationSpec::RotationOnly,
+            signals(),
+            SignalBlockStateProviderSpec::BroadcastEphemeris(
+                crate::BroadcastEphemerisProviderSpec::new(receiver, Arc::clone(&nav_arc)),
+            ),
+            NavigationMessageSpec::Broadcast(Arc::clone(&nav_arc)),
+            output_for(block_spec()),
+        )
+        .unwrap();
+
+        let SignalBlockStateProviderSpec::BroadcastEphemeris(provider_spec) =
+            scenario.state_provider()
+        else {
+            panic!("expected broadcast ephemeris provider spec");
+        };
+        let NavigationMessageSpec::Broadcast(message_arc) = scenario.navigation_message() else {
+            panic!("expected broadcast navigation message spec");
+        };
+        assert!(Arc::ptr_eq(&provider_spec.navigation_data, &nav_arc));
+        assert!(Arc::ptr_eq(message_arc, &nav_arc));
     }
 
     #[test]
@@ -629,21 +667,6 @@ mod tests {
                 component: "ecef_x_m",
                 value: f64::INFINITY,
             })
-        );
-    }
-
-    #[test]
-    fn rinex_nav_source_spec_preserves_configured_path() {
-        let source = RinexNavSourceSpec::new("scenario.nav").unwrap();
-
-        assert_eq!(source.path(), Path::new("scenario.nav"));
-    }
-
-    #[test]
-    fn empty_rinex_nav_path_is_rejected() {
-        assert_eq!(
-            RinexNavSourceSpec::new(""),
-            Err(EngineError::EmptyRinexNavPath)
         );
     }
 

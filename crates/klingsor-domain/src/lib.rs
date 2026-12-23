@@ -15,4 +15,7 @@ pub use block::{
 };
 pub use rf_channel::{RfChannelSpec, RfChannelSpecError};
 pub use signal::{Constellation, SatelliteId, SignalBlockState, SignalCode, SignalSpec};
-pub use time::{GpstDuration, GpstDurationError, GpstTime};
+pub use time::{
+    GpstCalendarTime, GpstDuration, GpstDurationError, GpstTime, GpstTimeConversionError,
+    ATTOSECONDS_PER_SECOND, SECONDS_PER_WEEK,
+};

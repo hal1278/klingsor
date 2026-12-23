@@ -3,10 +3,8 @@ use core::fmt;
 use klingsor_domain::GpstTime;
 use nalgebra::{Rotation3, Vector3};
 
+use crate::constants::EARTH_ROTATION_RATE_RAD_PER_S;
 use crate::frame::{Ecef, Inertial, Position, Velocity};
-
-// WGS84
-const EARTH_ROTATION_RATE_RAD_PER_S: f64 = 7.292_115_146_7e-5;
 
 const EARTH_ROTATION_VECTOR_RAD_PER_S: Vector3<f64> =
     Vector3::new(0.0, 0.0, EARTH_ROTATION_RATE_RAD_PER_S);
