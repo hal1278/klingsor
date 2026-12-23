@@ -18,7 +18,8 @@ pub use runtime::{
 };
 pub use state_provider::{
     BroadcastEphemerisProviderSpec, BroadcastEphemerisSignalBlockStateProvider,
-    ExplicitInitialStateEntry, ExplicitProviderSpec, ExplicitSignalBlockStateProvider,
-    RuntimeSignalBlockStateProvider, SignalBlockStateProvider, SignalBlockStateProviderSpec,
+    BroadcastEphemerisWarning, ExplicitInitialStateEntry, ExplicitProviderSpec,
+    ExplicitSignalBlockStateProvider, RuntimeSignalBlockStateProvider, SignalBlockStateProvider,
+    SignalBlockStateProviderSpec,
 };
 pub use topology::{ProviderSignalEntry, ProviderTopology};

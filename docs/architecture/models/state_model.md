@@ -113,7 +113,9 @@ pub struct ReceiverSpec {
 - `BroadcastEphemerisProviderSpec`
 - scenario start time
 - `BlockSpec`
+- `RfChannelSpec` (carrier phase の IF 項に使う)
 - `EarthOrientationSpec`
+- run の block 数 (run 全体で有効な放送暦があることの検査に使う)
 
 この provider は次を計算してよい.
 
@@ -129,6 +131,14 @@ pub struct ReceiverSpec {
 geometric range and range rate は frame model の geometry computation に従い, canonical frame `Inertial` で計算する.
 `ReceiverSpec` の `Ecef` coordinate は frame model の Earth orientation で `Inertial` へ変換する.
 ephemeris selection, satellite clock, $T_{GD}$, and block-average Doppler の契約は `navigation_data_model.md` に従う.
+
+block の `SignalBlockState` は `BlockEpoch` だけで決まり, それまでに供給した block やその順序に依存しない.
+
+current scope の `amplitude` は, 衛星が block 先頭で受信点の地平線以上にあれば全 signal 共通の `1 / (topology の signal 数)`, 地平線下なら `0.0` とする.
+これにより composite の I/Q は full scale `1.0` を超えない.
+地平線は WGS84 楕円体の法線に垂直な面とする.
+
+実行を止めない条件 (`svh != 0`, $T_{GD}$ の欠損, run の先頭または最終 block で地平線下) は construction 時に run 全体について調べ, provider が警告の値として保持し, 実行結果とともに返す.
 
 この provider は waveform synthesis を行わない.
 この provider は LNAV word layout や data bit modulation を所有しない.
