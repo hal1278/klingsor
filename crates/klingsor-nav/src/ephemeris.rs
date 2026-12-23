@@ -10,7 +10,7 @@ use klingsor_domain::{GpstTime, SatelliteId, SignalCode, SignalSpec};
 
 use crate::broadcast::BroadcastNavigationData;
 use crate::frame::{Ecef, Position, Velocity};
-use crate::lnav::{evaluate_lnav, select_lnav_ephemeris, LnavEphemeris};
+use crate::lnav::{evaluate_lnav, next_frame_start_lnav, select_lnav_ephemeris, LnavEphemeris};
 use crate::time::WeekTowDisplay;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,6 +157,36 @@ pub fn select_ephemeris(
     }
 }
 
+/// Lists the ephemerides that [`select_ephemeris`] applies to `signal` from SV
+/// transmission time `first` to `last`, each with the time from which it applies.
+///
+/// Fails if any time in the interval has no eligible record.
+pub fn ephemeris_schedule(
+    data: &BroadcastNavigationData,
+    signal: SignalSpec,
+    first: GpstTime,
+    last: GpstTime,
+) -> Result<Vec<(GpstTime, SelectedEphemeris)>, EphemerisSelectionError> {
+    let mut time = first;
+    let mut schedule = vec![(time, select_ephemeris(data, signal, time)?)];
+    loop {
+        let next = match signal.code {
+            SignalCode::L1CA => next_frame_start_lnav(time),
+        };
+        time = next.ok_or(EphemerisSelectionError::TimeOutOfRange { time })?;
+        if time > last {
+            return Ok(schedule);
+        }
+        let selected = select_ephemeris(data, signal, time)?;
+        if schedule
+            .last()
+            .is_some_and(|(_, current)| *current != selected)
+        {
+            schedule.push((time, selected));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,6 +232,41 @@ mod tests {
                 iode: 2,
                 iodc: 2,
                 ..eph
+            })
+        );
+    }
+
+    #[test]
+    fn schedule_lists_switches_and_rejects_gaps() {
+        let at = |seconds| toe() + GpstDuration::from_seconds(seconds);
+        let first = test_ephemeris(GPS, toe());
+        let second = LnavEphemeris {
+            iode: 2,
+            iodc: 2,
+            ..test_ephemeris(GPS, at(7_200))
+        };
+        let signal = SignalSpec::new(GPS, SignalCode::L1CA);
+        let (data, _) = BroadcastNavigationData::from_lnav([first, second]).unwrap();
+        let schedule = |from, to| ephemeris_schedule(&data, signal, at(from), at(to));
+
+        // Equal distance to both `toe` at 3600 s prefers the later one.
+        assert_eq!(
+            schedule(3_565, 3_665),
+            Ok(vec![
+                (at(3_565), select(first)),
+                (at(3_600), select(second))
+            ])
+        );
+        assert_eq!(schedule(3_565, 3_599), Ok(vec![(at(3_565), select(first))]));
+        assert_eq!(schedule(3_605, 3_605).unwrap().len(), 1);
+
+        // The nominal window of the second record ends 7200 s after its `toe`.
+        assert!(schedule(14_000, 14_429).is_ok());
+        assert_eq!(
+            schedule(14_000, 14_430),
+            Err(EphemerisSelectionError::NoEligibleRecord {
+                sat: GPS,
+                selection_time: at(14_430),
             })
         );
     }

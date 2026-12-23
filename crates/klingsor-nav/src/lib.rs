@@ -10,6 +10,7 @@
 mod broadcast;
 pub(crate) mod constants;
 mod earth_orientation;
+mod elevation;
 mod ephemeris;
 mod frame;
 mod light_time;
@@ -21,9 +22,10 @@ pub use broadcast::{
     BroadcastNavigationWarning,
 };
 pub use earth_orientation::{EarthOrientation, EarthOrientationError, EarthOrientationSpec};
+pub use elevation::elevation_radians;
 pub use ephemeris::{
-    select_ephemeris, EphemerisEvaluationError, EphemerisSelectionError, SatelliteState,
-    SelectedEphemeris,
+    ephemeris_schedule, select_ephemeris, EphemerisEvaluationError, EphemerisSelectionError,
+    SatelliteState, SelectedEphemeris,
 };
 pub use frame::{Ecef, Inertial, Position, Velocity};
 pub use light_time::{solve_light_time, LightTimeError, LightTimeSolution};

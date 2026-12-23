@@ -34,6 +34,10 @@ pub fn frame_start_lnav(time: GpstTime) -> Option<GpstTime> {
     ))
 }
 
+pub(crate) fn next_frame_start_lnav(time: GpstTime) -> Option<GpstTime> {
+    frame_start_lnav(time)?.checked_add(GpstDuration::from_attoseconds(FRAME_ATTOSECONDS))
+}
+
 /// Selects the LNAV record of `sat` for the frame containing the SV transmission time.
 ///
 /// Records are eligible within half their fit interval of `toe` (inclusive) and
