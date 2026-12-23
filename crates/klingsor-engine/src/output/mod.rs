@@ -1,11 +1,12 @@
 mod codec;
 mod packetization;
 mod runner;
+mod sidecar;
 mod transport;
 
 pub use self::codec::OutputCodecSpec;
 pub use self::packetization::PacketizationSpec;
-pub use self::runner::OutputRunnerState;
+pub(crate) use self::runner::OutputRunnerState;
 pub use self::transport::TransportSpec;
 
 /// Declarative output specification.

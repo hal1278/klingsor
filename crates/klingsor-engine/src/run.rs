@@ -2,6 +2,7 @@ use klingsor_domain::{BlockEpoch, BlockSpec, RfChannelSpec, SignalBlockState};
 use klingsor_waveform::WaveformSynthesizer;
 use num_complex::Complex32;
 
+use crate::output::OutputRunnerState;
 use crate::runtime::{EngineError, NavigationMessageSpec, RuntimeScenario};
 use crate::state_provider::{
     BroadcastEphemerisSignalBlockStateProvider, ExplicitSignalBlockStateProvider,
@@ -115,6 +116,32 @@ impl BlockLoopState<RuntimeSignalBlockStateProvider> {
             provider,
         ))
     }
+}
+
+/// Result of a completed output-backed run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunSummary {
+    /// Number of blocks written to the output.
+    pub block_count: u64,
+    /// Number of I/Q components that exceeded the codec full scale.
+    pub saturated_component_count: u64,
+}
+
+/// Runs every block of a scenario and writes it to the configured output.
+pub fn run_scenario(scenario: &RuntimeScenario) -> Result<RunSummary, EngineError> {
+    let mut block_loop = BlockLoopState::from_runtime_scenario(scenario)?;
+    let mut output = OutputRunnerState::open(scenario)?;
+    let mut block = vec![Complex32::new(0.0, 0.0); scenario.block_spec().block_samples()];
+
+    for block_index in 0..scenario.run_block_count() {
+        block_loop.synthesize_composite_block(block_index, &mut block)?;
+        output.accept_post_effects_block(&block)?;
+    }
+    let summary = output.finish()?;
+    Ok(RunSummary {
+        block_count: summary.block_count,
+        saturated_component_count: summary.saturated_component_count,
+    })
 }
 
 #[cfg(test)]
