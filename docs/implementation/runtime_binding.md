@@ -16,7 +16,7 @@ runtime assembly order は次である.
 3. `RfChannelSpec` を構築する.
 4. `EarthOrientationSpec` を構築する.
 5. receiver coordinate を normalize する.
-6. RINEX Navigation source を normalize する.
+6. `klingsor-rinex` で RINEX Navigation source を `Arc<BroadcastNavigationData>` へ読み込み・正規化する.
 7. `SignalConfig` を `SignalSpec` へ normalize する.
 8. configured signal ごとに IF frequency が Nyquist range 内であることを検査する.
 9. deterministic order で `RuntimeSignalId` を採番する.
@@ -53,11 +53,10 @@ semantic identity として外へ出さない.
 `BroadcastEphemerisSignalBlockStateProvider` construction は次である.
 
 1. `ProviderTopology` を受け取る.
-2. `BroadcastEphemerisProviderSpec` を受け取る.
+2. `BroadcastEphemerisProviderSpec` (正規化済み `Arc<BroadcastNavigationData>` を含む) を受け取る.
 3. scenario start time and `BlockSpec` を受け取る.
-4. RINEX Navigation source を normalized broadcast navigation records へ変換する.
-5. provider topology の signal に対して supported navigation data が存在することを検査する.
-6. run start に必要な ephemeris selection state を構築する.
+4. provider topology の signal に対して supported navigation data が存在することを検査する.
+5. run start に必要な ephemeris selection state を構築する.
 
 unsupported constellation, unsupported signal code, no eligible broadcast navigation record (対象衛星のレコード不在または全レコードが有効区間外), and non-finite navigation value は explicit validation error とする.
 `sv_health != 0` の扱いは `../architecture/models/navigation_data_model.md` に従い, current scope では警告を出してそのまま軌道・時計評価および LNAV 符号化を行う.
@@ -67,10 +66,10 @@ unsupported constellation, unsupported signal code, no eligible broadcast naviga
 engine run start 時に `CodeSynthesisInputProvider` を 1 回構築する.
 
 1. `RuntimeScenario.signals` から dense order の `SignalSpec` slice を作る.
-2. `RuntimeScenario.navigation_message` に基づき, navigation data がある場合は `klingsor-nav` で `BroadcastNavigationData` へ normalize する (`Explicit` provider と `NavigationMessageSpec::RinexNav` の組合せは構築時に explicit error とする).
-3. `CodeSynthesisInputProvider` を構築する (内部に信号ごとの現在 30 秒フレームキャッシュを持ち, `bit_signs` 領域を in-place 再利用して定常 block loop のヒープ確保を避ける).
+2. `RuntimeScenario.navigation_message` (`NavigationMessageSpec::Broadcast(Arc<BroadcastNavigationData>)` 等) に基づいて `CodeSynthesisInputProvider` を構築する (`Explicit` provider と `NavigationMessageSpec::Broadcast` の組合せは構築時に explicit error とする).
+3. 内部に信号ごとの現在 30 秒フレームキャッシュを持ち, `bit_signs` 領域を in-place 再利用して定常 block loop のヒープ確保を避ける.
 
-`BroadcastEphemerisSignalBlockStateProvider` と `CodeSynthesisInputProvider` が同じ RINEX Navigation source を使う場合, normalize は run start に 1 回だけ行い, `Arc<BroadcastNavigationData>` を共有する.
+`BroadcastEphemerisSignalBlockStateProvider` と `CodeSynthesisInputProvider` が同じ航法ソースを使う場合, `klingsor-cli` 等の呼び出し側が 1 回だけ正規化した `Arc<BroadcastNavigationData>` を両仕様へ渡して共有する (`klingsor-engine` 自体は RINEX I/O を行わない).
 
 ## Waveform Synthesizer Construction
 

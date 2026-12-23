@@ -75,10 +75,11 @@ Preserve the crate responsibilities in `docs/architecture/crate_mapping.md`:
 
 - `klingsor-domain` must not depend on internal crates.
 - `klingsor-nav` must depend only on `klingsor-domain` among internal crates.
-- `klingsor-nav` owns frames, time scales, Earth orientation, navigation data, broadcast ephemeris evaluation, and LNAV message generation.
-- `klingsor-waveform` must not depend on `klingsor-engine`.
-- `klingsor-engine` must not depend on `klingsor-cli`.
-- `klingsor-cli` owns user-facing config parsing and command wiring.
+- `klingsor-nav` owns frames, time scales, Earth orientation, normalized broadcast navigation data, broadcast ephemeris evaluation, and LNAV message generation (independent of external file formats).
+- `klingsor-rinex` must depend only on `klingsor-nav` and `klingsor-domain` among internal crates, and owns RINEX 3.x/4.x parsing, writing, and conversion to/from `klingsor-nav` models.
+- `klingsor-waveform` must not depend on `klingsor-engine` or `klingsor-rinex`.
+- `klingsor-engine` must not depend on `klingsor-cli` or `klingsor-rinex`.
+- `klingsor-cli` owns user-facing config parsing, external navigation file loading via `klingsor-rinex`, and command wiring.
 - `klingsor-waveform` owns waveform algorithms and must not require runtime inventory types.
 - `klingsor-engine` owns runtime assembly, provider topology, block loop, effects, output, and observe boundary.
 

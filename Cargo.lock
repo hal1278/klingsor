@@ -74,6 +74,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "klingsor-rinex"
+version = "0.1.0"
+dependencies = [
+ "klingsor-domain",
+ "klingsor-nav",
+]
+
+[[package]]
 name = "klingsor-waveform"
 version = "0.1.0"
 dependencies = [

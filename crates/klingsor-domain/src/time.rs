@@ -1,10 +1,70 @@
 use core::fmt;
 use core::ops::{Add, Neg, Sub};
 
-pub(crate) const ATTOSECONDS_PER_SECOND: i128 = 1_000_000_000_000_000_000;
+pub const ATTOSECONDS_PER_SECOND: i128 = 1_000_000_000_000_000_000;
+pub const SECONDS_PER_WEEK: i64 = 604_800;
+
 const ATTOSECONDS_PER_MILLISECOND: i128 = 1_000_000_000_000_000;
 const ATTOSECONDS_PER_NANOSECOND: i128 = 1_000_000_000;
+const SECONDS_PER_DAY: i64 = 86_400;
+const ATTOSECONDS_PER_WEEK: i128 = (SECONDS_PER_WEEK as i128) * ATTOSECONDS_PER_SECOND;
 const MAX_WHOLE_SECONDS: i128 = i128::MAX / ATTOSECONDS_PER_SECOND;
+/// Days from Unix epoch (`1970-01-01`) to GPST epoch (`1980-01-06`).
+const GPST_EPOCH_UNIX_DAYS: i64 = 3_657;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct GpstCalendarTime {
+    pub year: i32,
+    pub month: u8,
+    pub day: u8,
+    pub hour: u8,
+    pub minute: u8,
+    pub second: u8,
+    /// Sub-second remainder in `[0, 10^18)` attoseconds (exact, unrounded).
+    pub attosecond: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GpstTimeConversionError {
+    InvalidCalendarDate {
+        year: i32,
+        month: u8,
+        day: u8,
+        hour: u8,
+        minute: u8,
+        second: u8,
+        attosecond: u64,
+    },
+    NonFiniteTow {
+        tow_seconds: f64,
+    },
+    OutOfRange,
+}
+
+impl fmt::Display for GpstTimeConversionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidCalendarDate {
+                year,
+                month,
+                day,
+                hour,
+                minute,
+                second,
+                attosecond,
+            } => write!(
+                f,
+                "invalid GPST calendar timestamp: {year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} (+{attosecond} as)"
+            ),
+            Self::NonFiniteTow { tow_seconds } => {
+                write!(f, "GPST time of week must be finite: {tow_seconds}")
+            }
+            Self::OutOfRange => write!(f, "GPST time conversion out of range"),
+        }
+    }
+}
+
+impl std::error::Error for GpstTimeConversionError {}
 
 /// Error returned when converting a floating-point duration into [`GpstDuration`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -32,8 +92,10 @@ impl std::error::Error for GpstDurationError {}
 
 /// Absolute GPS time epoch represented internally at attosecond ($10^{-18}$ s) resolution.
 ///
-/// The epoch origin is intentionally not interpreted by `klingsor-domain`; higher
-/// layers own config parsing and scenario semantics.
+/// The epoch origin is `1980-01-06T00:00:00 GPST` (continuous GPS week 0, TOW 0).
+/// Calendar and week/TOW representations live here without leap-second tables or
+/// text formatting; conversions to other time scales (UTC, TT, UT1) belong in
+/// higher layers.
 ///
 /// Direct conversion to `f64` seconds is intentionally omitted to avoid silent
 /// precision loss on absolute epochs. Compute an exact [`GpstDuration`] via
@@ -123,6 +185,145 @@ impl GpstTime {
             }),
             None => None,
         }
+    }
+
+    /// Converts a Gregorian calendar timestamp in GPST (zero sub-second remainder) to [`GpstTime`].
+    pub fn from_calendar(
+        year: i32,
+        month: u8,
+        day: u8,
+        hour: u8,
+        minute: u8,
+        second: u8,
+    ) -> Result<Self, GpstTimeConversionError> {
+        Self::from_calendar_time(GpstCalendarTime {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+            attosecond: 0,
+        })
+    }
+
+    /// Converts a Gregorian [`GpstCalendarTime`] (including exact attosecond remainder) to [`GpstTime`].
+    pub fn from_calendar_time(calendar: GpstCalendarTime) -> Result<Self, GpstTimeConversionError> {
+        let GpstCalendarTime {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+            attosecond,
+        } = calendar;
+        let invalid = || GpstTimeConversionError::InvalidCalendarDate {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+            attosecond,
+        };
+
+        if !(1..=12).contains(&month)
+            || hour >= 24
+            || minute >= 60
+            || second >= 60
+            || i128::from(attosecond) >= ATTOSECONDS_PER_SECOND
+        {
+            return Err(invalid());
+        }
+        let max_day = days_in_month(year, month);
+        if day < 1 || day > max_day {
+            return Err(invalid());
+        }
+
+        let days_since_gpst_epoch = days_from_civil(year, month, day) - GPST_EPOCH_UNIX_DAYS;
+        let whole_seconds = i128::from(days_since_gpst_epoch)
+            .checked_mul(i128::from(SECONDS_PER_DAY))
+            .and_then(|s| s.checked_add(i128::from(hour) * 3_600))
+            .and_then(|s| s.checked_add(i128::from(minute) * 60))
+            .and_then(|s| s.checked_add(i128::from(second)))
+            .ok_or(GpstTimeConversionError::OutOfRange)?;
+        let attoseconds_since_epoch = whole_seconds
+            .checked_mul(ATTOSECONDS_PER_SECOND)
+            .and_then(|a| a.checked_add(i128::from(attosecond)))
+            .ok_or(GpstTimeConversionError::OutOfRange)?;
+
+        Ok(Self {
+            attoseconds_since_epoch,
+        })
+    }
+
+    /// Decomposes this [`GpstTime`] into a Gregorian [`GpstCalendarTime`] with exact unrounded attoseconds.
+    ///
+    /// Supports pre-epoch times (`< 1980-01-06T00:00:00 GPST`). Returns `None` only if the
+    /// resulting calendar year overflows `i32`.
+    #[must_use]
+    pub fn to_calendar_time(self) -> Option<GpstCalendarTime> {
+        let whole_seconds = self
+            .attoseconds_since_epoch
+            .div_euclid(ATTOSECONDS_PER_SECOND);
+        let attosecond = self
+            .attoseconds_since_epoch
+            .rem_euclid(ATTOSECONDS_PER_SECOND) as u64;
+
+        let days_since_gpst_epoch =
+            i64::try_from(whole_seconds.div_euclid(i128::from(SECONDS_PER_DAY))).ok()?;
+        let sec_of_day = whole_seconds.rem_euclid(i128::from(SECONDS_PER_DAY)) as u32;
+        let days_since_unix_epoch = days_since_gpst_epoch.checked_add(GPST_EPOCH_UNIX_DAYS)?;
+        let (year, month, day) = civil_from_days(days_since_unix_epoch)?;
+
+        let hour = (sec_of_day / 3_600) as u8;
+        let minute = ((sec_of_day % 3_600) / 60) as u8;
+        let second = (sec_of_day % 60) as u8;
+
+        Some(GpstCalendarTime {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+            attosecond,
+        })
+    }
+
+    /// Converts a continuous GPS week and seconds-of-week offset to [`GpstTime`].
+    ///
+    /// `tow_seconds` may lie outside `[0, 604800)` (for example, negative RINEX
+    /// transmission times referring to the previous week).
+    pub fn from_week_seconds(week: u32, tow_seconds: f64) -> Result<Self, GpstTimeConversionError> {
+        if !tow_seconds.is_finite() {
+            return Err(GpstTimeConversionError::NonFiniteTow { tow_seconds });
+        }
+        let week_start_seconds = i64::from(week)
+            .checked_mul(SECONDS_PER_WEEK)
+            .ok_or(GpstTimeConversionError::OutOfRange)?;
+        let week_start = Self::from_seconds_since_epoch(week_start_seconds);
+        let offset = GpstDuration::try_from_seconds_f64(tow_seconds)
+            .map_err(|_| GpstTimeConversionError::OutOfRange)?;
+
+        week_start
+            .checked_add(offset)
+            .ok_or(GpstTimeConversionError::OutOfRange)
+    }
+
+    /// Decomposes a non-negative [`GpstTime`] into `(continuous_gps_week, tow)`.
+    ///
+    /// Returns `None` if `self` precedes `1980-01-06T00:00:00 GPST` or the week exceeds `u32::MAX`.
+    #[must_use]
+    pub fn to_week_tow(self) -> Option<(u32, GpstDuration)> {
+        if self.attoseconds_since_epoch < 0 {
+            return None;
+        }
+        let week = self.attoseconds_since_epoch / ATTOSECONDS_PER_WEEK;
+        let rem = self.attoseconds_since_epoch % ATTOSECONDS_PER_WEEK;
+        let week = u32::try_from(week).ok()?;
+        Some((week, GpstDuration::from_attoseconds(rem)))
     }
 }
 
@@ -290,6 +491,51 @@ impl Neg for GpstDuration {
     fn neg(self) -> Self::Output {
         self.checked_neg().expect("GpstDuration negation overflow")
     }
+}
+
+const fn is_leap_year(year: i32) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+}
+
+const fn days_in_month(year: i32, month: u8) -> u8 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if is_leap_year(year) {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 0,
+    }
+}
+
+/// Howard Hinnant's civil-to-days algorithm: days since `1970-01-01`.
+const fn days_from_civil(year: i32, month: u8, day: u8) -> i64 {
+    let y = (year as i64) - if month <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let m = month as i64;
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + (day as i64) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Howard Hinnant's days-to-civil algorithm: inverse of [`days_from_civil`].
+fn civil_from_days(days_since_unix_epoch: i64) -> Option<(i32, u8, u8)> {
+    let z = days_since_unix_epoch.checked_add(719_468)?;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = i32::try_from(y + i64::from(m <= 2)).ok()?;
+    Some((year, m as u8, d as u8))
 }
 
 #[cfg(test)]
@@ -480,5 +726,294 @@ mod tests {
         assert_eq!(min_d.checked_sub(one), None);
         assert_eq!(max_d.checked_sub(GpstDuration::from_attoseconds(-1)), None);
         assert_eq!(max_d.checked_sub(max_d), Some(GpstDuration::ZERO));
+    }
+
+    #[test]
+    fn gpst_epoch_maps_to_zero_and_round_trips() {
+        let epoch = GpstTime::from_calendar(1980, 1, 6, 0, 0, 0).unwrap();
+        assert_eq!(epoch, GpstTime::from_seconds_since_epoch(0));
+        assert_eq!(epoch.to_week_tow(), Some((0, GpstDuration::ZERO)));
+        assert_eq!(
+            epoch.to_calendar_time(),
+            Some(GpstCalendarTime {
+                year: 1980,
+                month: 1,
+                day: 6,
+                hour: 0,
+                minute: 0,
+                second: 0,
+                attosecond: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn known_calendar_dates_match_gps_week_tow_and_round_trip() {
+        let cases = [
+            // First 10-bit rollover (week 1024, tow 0)
+            ((1999, 8, 22, 0, 0, 0), 1024, 0),
+            // Second 10-bit rollover (week 2048, tow 0)
+            ((2019, 4, 7, 0, 0, 0), 2048, 0),
+            // 2025-01-01 00:00:00 GPST (Wednesday -> week 2347, tow 259200 s)
+            ((2025, 1, 1, 0, 0, 0), 2347, 259_200),
+            // Week boundary: Saturday 23:59:59 -> Sunday 00:00:00
+            ((2026, 7, 11, 23, 59, 59), 2426, SECONDS_PER_WEEK - 1),
+            ((2026, 7, 12, 0, 0, 0), 2427, 0),
+        ];
+
+        for ((year, month, day, hour, minute, second), expected_week, expected_tow_s) in cases {
+            let t = GpstTime::from_calendar(year, month, day, hour, minute, second).unwrap();
+            assert_eq!(
+                t.to_week_tow(),
+                Some((expected_week, GpstDuration::from_seconds(expected_tow_s)))
+            );
+            assert_eq!(
+                GpstTime::from_week_seconds(expected_week, expected_tow_s as f64).unwrap(),
+                t
+            );
+            assert_eq!(
+                t.to_calendar_time(),
+                Some(GpstCalendarTime {
+                    year,
+                    month,
+                    day,
+                    hour,
+                    minute,
+                    second,
+                    attosecond: 0,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn calendar_round_trip_preserves_exact_unrounded_attoseconds() {
+        let samples = [
+            GpstCalendarTime {
+                year: 2026,
+                month: 7,
+                day: 15,
+                hour: 4,
+                minute: 0,
+                second: 0,
+                attosecond: 1,
+            },
+            GpstCalendarTime {
+                year: 2024,
+                month: 2,
+                day: 29,
+                hour: 23,
+                minute: 59,
+                second: 59,
+                attosecond: (ATTOSECONDS_PER_SECOND - 1) as u64,
+            },
+            GpstCalendarTime {
+                year: 2000,
+                month: 2,
+                day: 29,
+                hour: 12,
+                minute: 34,
+                second: 56,
+                attosecond: 999_500_000_000_000_000,
+            },
+            // Week rollover boundary with sub-second remainder
+            GpstCalendarTime {
+                year: 2026,
+                month: 7,
+                day: 11,
+                hour: 23,
+                minute: 59,
+                second: 59,
+                attosecond: 999_999_999_999_999_999,
+            },
+        ];
+
+        for cal in samples {
+            let t = GpstTime::from_calendar_time(cal).unwrap();
+            assert_eq!(t.to_calendar_time(), Some(cal));
+        }
+
+        // Adding 1 attosecond across a week boundary rolls to the next week cleanly.
+        let before = GpstTime::from_calendar_time(samples[3]).unwrap();
+        let after = before + GpstDuration::from_attoseconds(1);
+        assert_eq!(after.to_week_tow(), Some((2427, GpstDuration::ZERO)));
+        assert_eq!(
+            after.to_calendar_time(),
+            Some(GpstCalendarTime {
+                year: 2026,
+                month: 7,
+                day: 12,
+                hour: 0,
+                minute: 0,
+                second: 0,
+                attosecond: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn pre_epoch_times_round_trip_calendar_and_reject_week_tow() {
+        let one_as_before = GpstTime::from_attoseconds_since_epoch(-1);
+        assert_eq!(one_as_before.to_week_tow(), None);
+        let cal = one_as_before.to_calendar_time().unwrap();
+        assert_eq!(
+            cal,
+            GpstCalendarTime {
+                year: 1980,
+                month: 1,
+                day: 5,
+                hour: 23,
+                minute: 59,
+                second: 59,
+                attosecond: (ATTOSECONDS_PER_SECOND - 1) as u64,
+            }
+        );
+        assert_eq!(GpstTime::from_calendar_time(cal).unwrap(), one_as_before);
+
+        let unix_epoch = GpstTime::from_calendar(1970, 1, 1, 0, 0, 0).unwrap();
+        assert_eq!(unix_epoch.to_week_tow(), None);
+        assert_eq!(
+            unix_epoch.to_calendar_time(),
+            Some(GpstCalendarTime {
+                year: 1970,
+                month: 1,
+                day: 1,
+                hour: 0,
+                minute: 0,
+                second: 0,
+                attosecond: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn calendar_validation_handles_leap_years_and_invalid_components() {
+        for (y, m, d) in [(2000, 2, 29), (2024, 2, 29), (2024, 3, 1)] {
+            let t = GpstTime::from_calendar(y, m, d, 0, 0, 0).unwrap();
+            let cal = t.to_calendar_time().unwrap();
+            assert_eq!((cal.year, cal.month, cal.day), (y, m, d));
+        }
+
+        // Leap day + 1 day -> March 1; non-leap Feb 28 + 1 day -> March 1.
+        let feb29_2024 = GpstTime::from_calendar(2024, 2, 29, 0, 0, 0).unwrap();
+        assert_eq!(
+            feb29_2024 + GpstDuration::from_seconds(SECONDS_PER_DAY),
+            GpstTime::from_calendar(2024, 3, 1, 0, 0, 0).unwrap()
+        );
+        let feb28_2100 = GpstTime::from_calendar(2100, 2, 28, 0, 0, 0).unwrap();
+        assert_eq!(
+            feb28_2100 + GpstDuration::from_seconds(SECONDS_PER_DAY),
+            GpstTime::from_calendar(2100, 3, 1, 0, 0, 0).unwrap()
+        );
+
+        assert!(GpstTime::from_calendar(2023, 2, 29, 0, 0, 0).is_err());
+        assert!(GpstTime::from_calendar(2100, 2, 29, 0, 0, 0).is_err());
+        assert!(GpstTime::from_calendar(2025, 4, 31, 0, 0, 0).is_err());
+        assert!(GpstTime::from_calendar(2025, 0, 1, 0, 0, 0).is_err());
+        assert!(GpstTime::from_calendar(2025, 13, 1, 0, 0, 0).is_err());
+        assert!(GpstTime::from_calendar(2025, 1, 1, 24, 0, 0).is_err());
+        assert!(GpstTime::from_calendar(2025, 1, 1, 0, 60, 0).is_err());
+        assert!(GpstTime::from_calendar(2025, 1, 1, 0, 0, 60).is_err());
+        assert!(GpstTime::from_calendar_time(GpstCalendarTime {
+            year: 2025,
+            month: 1,
+            day: 1,
+            hour: 0,
+            minute: 0,
+            second: 0,
+            attosecond: ATTOSECONDS_PER_SECOND as u64,
+        })
+        .is_err());
+    }
+
+    #[test]
+    fn week_seconds_supports_negative_and_next_week_offsets() {
+        let week_start = GpstTime::from_week_seconds(2347, 0.0).unwrap();
+        let before = GpstTime::from_week_seconds(2347, -60.0).unwrap();
+        assert_eq!(week_start - before, GpstDuration::from_seconds(60));
+
+        let after = GpstTime::from_week_seconds(2347, 604_860.0).unwrap();
+        assert_eq!(after - week_start, GpstDuration::from_seconds(604_860));
+
+        assert!(matches!(
+            GpstTime::from_week_seconds(2347, f64::NAN),
+            Err(GpstTimeConversionError::NonFiniteTow { .. })
+        ));
+        for non_finite in [f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(matches!(
+                GpstTime::from_week_seconds(2347, non_finite),
+                Err(GpstTimeConversionError::NonFiniteTow { tow_seconds })
+                    if tow_seconds == non_finite
+            ));
+        }
+        for out_of_range in [1e25, -1e25] {
+            assert_eq!(
+                GpstTime::from_week_seconds(2347, out_of_range),
+                Err(GpstTimeConversionError::OutOfRange)
+            );
+        }
+    }
+
+    #[test]
+    fn calendar_handles_year_zero_negative_years_and_extreme_bounds() {
+        for (y, m, d) in [(0, 2, 29), (-1, 2, 28), (-400, 2, 29), (-4, 12, 31)] {
+            let t = GpstTime::from_calendar(y, m, d, 12, 30, 45).unwrap();
+            assert_eq!(t.to_week_tow(), None);
+            assert_eq!(
+                t.to_calendar_time(),
+                Some(GpstCalendarTime {
+                    year: y,
+                    month: m,
+                    day: d,
+                    hour: 12,
+                    minute: 30,
+                    second: 45,
+                    attosecond: 0,
+                })
+            );
+        }
+        assert!(GpstTime::from_calendar(-1, 2, 29, 0, 0, 0).is_err());
+
+        for (y, m, d) in [(i32::MIN, 1, 1), (i32::MAX, 12, 31)] {
+            let t = GpstTime::from_calendar(y, m, d, 0, 0, 0).unwrap();
+            assert_eq!(
+                t.to_calendar_time(),
+                Some(GpstCalendarTime {
+                    year: y,
+                    month: m,
+                    day: d,
+                    hour: 0,
+                    minute: 0,
+                    second: 0,
+                    attosecond: 0,
+                })
+            );
+        }
+
+        assert_eq!(
+            GpstTime::from_attoseconds_since_epoch(i128::MIN).to_calendar_time(),
+            None
+        );
+        assert_eq!(
+            GpstTime::from_attoseconds_since_epoch(i128::MAX).to_calendar_time(),
+            None
+        );
+    }
+
+    #[test]
+    fn week_tow_enforces_u32_week_bounds() {
+        let last_week_end = (u128::from(u32::MAX) + 1) * (ATTOSECONDS_PER_WEEK as u128) - 1;
+        let last = GpstTime::from_attoseconds_since_epoch(last_week_end as i128);
+        assert_eq!(
+            last.to_week_tow(),
+            Some((
+                u32::MAX,
+                GpstDuration::from_attoseconds(ATTOSECONDS_PER_WEEK - 1)
+            ))
+        );
+
+        let first_unrepresentable =
+            GpstTime::from_attoseconds_since_epoch((last_week_end + 1) as i128);
+        assert_eq!(first_unrepresentable.to_week_tow(), None);
     }
 }

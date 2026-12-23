@@ -2,9 +2,9 @@ use core::fmt;
 
 use klingsor_domain::{GpstDuration, GpstTime};
 
+use crate::constants::SPEED_OF_LIGHT_M_PER_S;
 use crate::frame::{Inertial, Position, Velocity};
 
-const SPEED_OF_LIGHT_M_PER_S: f64 = 299_792_458.0;
 const RESIDUAL_TOLERANCE_S: f64 = 1e-16;
 const MAX_ITERATIONS: usize = 10;
 

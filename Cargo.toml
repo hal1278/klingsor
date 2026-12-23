@@ -2,6 +2,7 @@
 members = [
     "crates/klingsor-domain",
     "crates/klingsor-nav",
+    "crates/klingsor-rinex",
     "crates/klingsor-waveform",
     "crates/klingsor-engine",
     "crates/klingsor-cli",
@@ -18,4 +19,5 @@ nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 num-complex = "0.4.6"
 klingsor-domain = { path = "crates/klingsor-domain" }
 klingsor-nav = { path = "crates/klingsor-nav" }
+klingsor-rinex = { path = "crates/klingsor-rinex" }
 klingsor-waveform = { path = "crates/klingsor-waveform" }

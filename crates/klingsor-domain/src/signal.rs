@@ -23,6 +23,16 @@ impl SatelliteId {
             number,
         }
     }
+
+    /// Returns whether `number` lies in the constellation's PRN range
+    /// (GPS `1..=32`, QZSS `193..=202`).
+    #[must_use]
+    pub const fn is_valid(self) -> bool {
+        match self.constellation {
+            Constellation::Gps => matches!(self.number, 1..=32),
+            Constellation::Qzss => matches!(self.number, 193..=202),
+        }
+    }
 }
 
 /// GNSS signal code.
@@ -78,6 +88,22 @@ mod tests {
         assert_eq!(spec.satellite.constellation, Constellation::Qzss);
         assert_eq!(spec.satellite.number, 193);
         assert_eq!(spec.code, SignalCode::L1CA);
+    }
+
+    #[test]
+    fn satellite_id_is_valid_checks_constellation_prn_ranges() {
+        for prn in [1, 32] {
+            assert!(SatelliteId::new(Constellation::Gps, prn).is_valid());
+        }
+        for prn in [0, 33, 193] {
+            assert!(!SatelliteId::new(Constellation::Gps, prn).is_valid());
+        }
+        for prn in [193, 202] {
+            assert!(SatelliteId::new(Constellation::Qzss, prn).is_valid());
+        }
+        for prn in [0, 1, 192, 203] {
+            assert!(!SatelliteId::new(Constellation::Qzss, prn).is_valid());
+        }
     }
 
     #[test]

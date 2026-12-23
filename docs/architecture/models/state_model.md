@@ -91,20 +91,12 @@ pub struct ExplicitInitialStateEntry {
 
 pub struct BroadcastEphemerisProviderSpec {
     pub receiver: ReceiverSpec,
-    pub navigation_source: BroadcastNavigationSourceSpec,
+    pub navigation_data: Arc<BroadcastNavigationData>,
 }
 
 pub struct ReceiverSpec {
     // Fixed receiver coordinate in the `Ecef` boundary frame.
     // Field representation is defined by implementation.
-}
-
-pub enum BroadcastNavigationSourceSpec {
-    RinexNav(RinexNavSourceSpec),
-}
-
-pub struct RinexNavSourceSpec {
-    // File path and accepted RINEX version/message filters are defined by implementation.
 }
 ```
 

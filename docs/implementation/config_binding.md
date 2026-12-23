@@ -93,7 +93,7 @@ config field mapping は次である.
 | `rf_channel.lo_frequency_hz` | `RfChannelSpec.lo_frequency_hz` |
 | `earth_orientation: rotation_only` | `EarthOrientationSpec::RotationOnly` |
 | `receiver` | `ReceiverSpec` |
-| `navigation.rinex_nav` | `BroadcastNavigationSourceSpec::RinexNav` and `NavigationMessageSpec::RinexNav` |
+| `navigation.rinex_nav` | `klingsor-rinex` で正規化した `Arc<BroadcastNavigationData>` を `BroadcastEphemerisProviderSpec.navigation_data` と `NavigationMessageSpec::Broadcast` へ共有供給 |
 | `navigation.messages` | navigation message filter |
 | `signals[*]` | `RuntimeSignalEntry.spec` |
 | normalized signal order | `RuntimeScenario.signals` order |
@@ -157,7 +157,7 @@ validation rules は次である.
 
 - `start_time` は supported time representation から GPST へ normalize できなければならない.
 - `receiver` は supported coordinate frame から `ReceiverSpec` へ normalize できなければならない.
-- `navigation.rinex_nav` は readable file path として validate し, `BroadcastNavigationSourceSpec::RinexNav` と `NavigationMessageSpec::RinexNav` の両方へ対応付ける.
+- `navigation.rinex_nav` は `klingsor-rinex` で読み込み・正規化し, 生成した `Arc<BroadcastNavigationData>` を `BroadcastEphemerisProviderSpec.navigation_data` と `NavigationMessageSpec::Broadcast` の両方へ共有して渡す.
 - `navigation.messages` は required であり, first target では `[lnav]` だけを受け付ける (省略・空・未対応値は validation error).
 - accepted RINEX Navigation version は 3.0x と 4.0x である.
   それ以外の version は validation error とする.
