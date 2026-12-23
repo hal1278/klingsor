@@ -351,6 +351,61 @@ mod broadcast_config {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn outputs_that_would_destroy_an_input_are_rejected() {
+    // (output path, link to create as (link, target, symbolic))
+    let cases = [
+        ("config.toml", None),
+        ("./config.toml", None),
+        ("scenario.nav", None),
+        ("out.iq", Some(("out.iq", "scenario.nav", true))),
+        ("out.iq", Some(("out.iq", "config.toml", false))),
+        ("out.iq", Some(("out.iq.tag", "scenario.nav", true))),
+        ("out.iq", Some(("out.iq.tag", "config.toml", false))),
+    ];
+    for (output_path, link) in cases {
+        let config = edited(BROADCAST, "\"out.iq\"", &format!("\"{output_path}\""));
+        let dir = TestDir::new(&config);
+        if let Some((link, target, symbolic)) = link {
+            let (link, target) = (dir.0.join(link), dir.0.join(target));
+            if symbolic {
+                std::os::unix::fs::symlink(target, link).unwrap();
+            } else {
+                fs::hard_link(target, link).unwrap();
+            }
+        }
+
+        let output = klingsor("run", &dir.config());
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.starts_with("error: output.transport.path: "),
+            "{output_path} {link:?}: {stderr}"
+        );
+        assert_eq!(fs::read_to_string(dir.config()).unwrap(), config);
+        assert_eq!(
+            fs::read_to_string(dir.0.join("scenario.nav")).unwrap(),
+            RINEX_304
+        );
+    }
+}
+
+#[test]
+fn sidecar_named_like_an_input_is_rejected() {
+    let config = edited(BROADCAST, "\"scenario.nav\"", "\"out.iq.tag\"");
+    let dir = TestDir::new(&config);
+    fs::write(dir.0.join("out.iq.tag"), RINEX_304).unwrap();
+
+    let output = klingsor("run", &dir.config());
+
+    assert!(String::from_utf8_lossy(&output.stderr).contains("overwrite `navigation.rinex_nav`"));
+    assert_eq!(
+        fs::read_to_string(dir.0.join("out.iq.tag")).unwrap(),
+        RINEX_304
+    );
+}
+
 fn klingsor(command: &str, config: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_klingsor"))
         .arg(command)

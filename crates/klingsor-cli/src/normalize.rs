@@ -9,10 +9,10 @@ use klingsor_domain::{
     SignalCode, SignalSpec,
 };
 use klingsor_engine::{
-    BroadcastEphemerisProviderSpec, EngineError, ExplicitInitialStateEntry, ExplicitProviderSpec,
-    NavigationMessageSpec, OutputCodecSpec, OutputSpec, PacketizationSpec, ReceiverSpec,
-    RuntimeScenario, RuntimeSignalEntry, RuntimeSignalId, SignalBlockStateProviderSpec,
-    TransportSpec,
+    tag_path, BroadcastEphemerisProviderSpec, EngineError, ExplicitInitialStateEntry,
+    ExplicitProviderSpec, NavigationMessageSpec, OutputCodecSpec, OutputSpec, PacketizationSpec,
+    ReceiverSpec, RuntimeScenario, RuntimeSignalEntry, RuntimeSignalId,
+    SignalBlockStateProviderSpec, TransportSpec,
 };
 use klingsor_nav::{BroadcastNavigationData, EarthOrientationSpec};
 use klingsor_rinex::nav::RinexNavWarning;
@@ -45,7 +45,61 @@ pub fn load_scenario(config_path: &Path) -> Result<LoadedScenario, CliError> {
         message,
     })?;
     let base_dir = config_path.parent().unwrap_or(Path::new(""));
-    normalize(&config, base_dir)
+    let loaded = normalize(&config, base_dir)?;
+
+    let rinex_nav = config
+        .navigation
+        .as_ref()
+        .map(|navigation| base_dir.join(&navigation.rinex_nav));
+    let inputs = [
+        Some(("the config file", config_path)),
+        rinex_nav
+            .as_deref()
+            .map(|path| ("`navigation.rinex_nav`", path)),
+    ];
+    check_output_spares_inputs(
+        &loaded.scenario.output().transport,
+        inputs.into_iter().flatten(),
+    )?;
+    Ok(loaded)
+}
+
+/// Rejects an output file or sidecar that a run would truncate or remove while
+/// it is one of the inputs.
+fn check_output_spares_inputs<'a>(
+    transport: &TransportSpec,
+    inputs: impl Iterator<Item = (&'static str, &'a Path)>,
+) -> Result<(), CliError> {
+    let TransportSpec::File { path } = transport else {
+        return Ok(());
+    };
+    let sidecar = tag_path(path);
+    for (name, input) in inputs {
+        for output in [path, &sidecar] {
+            if is_same_file(output, input) {
+                return Err(CliError::field(
+                    "output.transport.path",
+                    format!("`{}` would overwrite {name}", output.display()),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether both paths name one existing file, through any kind of link.
+#[cfg(unix)]
+fn is_same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+
+    let identity = |path| std::fs::metadata(path).map(|file| (file.dev(), file.ino()));
+    matches!((identity(a), identity(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Whether both paths resolve to one existing file. Hard links are not detected.
+#[cfg(not(unix))]
+fn is_same_file(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
 fn normalize(config: &FileConfig, base_dir: &Path) -> Result<LoadedScenario, CliError> {

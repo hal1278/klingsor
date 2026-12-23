@@ -10,7 +10,7 @@ mod runtime;
 mod state_provider;
 mod topology;
 
-pub use output::{OutputCodecSpec, OutputSpec, PacketizationSpec, TransportSpec};
+pub use output::{tag_path, OutputCodecSpec, OutputSpec, PacketizationSpec, TransportSpec};
 pub use run::{run_scenario, BlockLoopState, RunSummary};
 pub use runtime::{
     EngineError, NavigationMessageSpec, ReceiverSpec, RuntimeScenario, RuntimeSignalEntry,
