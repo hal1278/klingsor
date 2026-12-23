@@ -120,8 +120,17 @@ engine は config model を block loop に持ち込まない.
 
 effects は waveform synthesis 後, output codec 前に適用する.
 
+各 sample は `gain * composite + noise` とする. `gain` は線形の振幅倍率であり, noise には掛けない.
+AWGN の sigma は I と Q の各 component の標準偏差であり, internal IQ の full scale `1.0` を単位とする.
+effects の既定は適用なしであり, その場合の sample は bit 単位で変わらない.
+
 AWGN は absolute sample index と seed から deterministic に決まる contract を守る.
 block boundary と packet boundary が変わっても, 同じ absolute sample index の noise value は同一である.
+absolute sample index は run の先頭 sample を 0 とし, scenario の開始時刻には依存しない.
+
+noise は seed を little-endian で先頭に置き残りを 0 とした key の ChaCha8 keystream から, sample `n` が 32-bit word `2n` と `2n + 1` を使い, Box-Muller 変換で作る.
+sample あたりの消費数が固定なので, 任意の sample へ直接 seek できる.
+変換は実行環境の math library を使うため, 異なる platform 間の bit 一致は保証しない.
 
 ## Output Binding
 

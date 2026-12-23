@@ -2,6 +2,7 @@ use klingsor_domain::{BlockEpoch, BlockSpec, RfChannelSpec, SignalBlockState};
 use klingsor_waveform::WaveformSynthesizer;
 use num_complex::Complex32;
 
+use crate::effects::{Effects, EffectsSpec};
 use crate::output::OutputRunnerState;
 use crate::runtime::{EngineError, NavigationMessageSpec, RuntimeScenario};
 use crate::state_provider::{
@@ -22,6 +23,7 @@ where
     waveform_synthesizer: WaveformSynthesizer,
     provider_states: Vec<SignalBlockState>,
     signal_iq: Vec<Complex32>,
+    effects: Effects,
 }
 
 impl<P> BlockLoopState<P>
@@ -42,6 +44,7 @@ where
             waveform_synthesizer: WaveformSynthesizer::new(block_spec, rf_channel),
             topology,
             provider,
+            effects: Effects::new(EffectsSpec::default()),
         }
     }
 
@@ -74,6 +77,8 @@ where
                 *composite_sample += *signal_sample;
             }
         }
+
+        self.effects.apply(epoch.first_sample_index(), out);
 
         Ok(())
     }
@@ -109,12 +114,15 @@ impl BlockLoopState<RuntimeSignalBlockStateProvider> {
             }
         };
 
-        Ok(Self::new(
+        let mut block_loop = Self::new(
             scenario.block_spec(),
             scenario.rf_channel(),
             topology,
             provider,
-        ))
+        );
+        block_loop.effects = Effects::new(scenario.effects());
+
+        Ok(block_loop)
     }
 }
 
