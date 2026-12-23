@@ -7,3 +7,6 @@
 
 .vscode
 .zed
+
+/examples/*.bin
+/examples/*.bin.tag

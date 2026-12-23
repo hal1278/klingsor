@@ -1,0 +1,39 @@
+# Broadcast-ephemeris scenario using a RINEX Navigation test fixture.
+# Relative paths start at the directory of this file.
+start_time = "2026-07-15T04:00:00 GPST"
+duration = "1s"
+sample_rate = 4092000
+earth_orientation = "rotation_only"
+
+signals = [
+  { constellation = "gps", satellite = 4, code = "l1ca" },
+  { constellation = "gps", satellite = 5, code = "l1ca" },
+  { constellation = "qzss", satellite = 199, code = "l1ca" },
+]
+
+[block]
+samples = 4092
+
+[rf_channel]
+lo_frequency_hz = 1575420000
+
+[receiver]
+frame = "ecef"
+position_m = [-3961904.9, 3348993.8, 3698212.0]
+clock_bias_s = 0.0
+clock_drift_s_per_s = 0.0
+
+[navigation]
+rinex_nav = "../crates/klingsor-rinex/tests/fixtures/rinex_nav_304.rnx"
+messages = ["lnav"]
+
+[state_provider]
+kind = "broadcast_ephemeris"
+
+[output]
+codec = "pocketsdr_int8x2"
+packet_samples = 4092
+transport = { kind = "file", path = "broadcast.bin" }
+
+[effects]
+awgn_sigma = 0.0

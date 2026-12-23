@@ -1,0 +1,49 @@
+# One GPS and one QZSS L1 C/A signal with constant block states.
+# Relative paths start at the directory of this file.
+start_time = "2026-01-01T00:00:00 GPST"
+duration = "1s"
+sample_rate = 4092000
+earth_orientation = "rotation_only"
+
+signals = [
+  { constellation = "gps", satellite = 1, code = "l1ca" },
+  { constellation = "qzss", satellite = 193, code = "l1ca" },
+]
+
+[block]
+samples = 4092
+
+[rf_channel]
+lo_frequency_hz = 1575420000
+
+[receiver]
+frame = "ecef"
+position_m = [0.0, 0.0, 0.0]
+clock_bias_s = 0.0
+clock_drift_s_per_s = 0.0
+
+[state_provider]
+kind = "explicit"
+
+[[state_provider.explicit.states]]
+constellation = "gps"
+satellite = 1
+code = "l1ca"
+doppler_hz = 1000.0
+code_phase_chips = 0.0
+carrier_phase_cycles = 0.0
+amplitude = 0.25
+
+[[state_provider.explicit.states]]
+constellation = "qzss"
+satellite = 193
+code = "l1ca"
+doppler_hz = -500.0
+code_phase_chips = 511.5
+carrier_phase_cycles = 0.25
+amplitude = 0.25
+
+[output]
+codec = "pocketsdr_int8x2"
+packet_samples = 4092
+transport = { kind = "file", path = "explicit.bin" }
