@@ -14,6 +14,11 @@ use num_complex::Complex32;
 mod catalog;
 mod l1ca;
 
+/// Returns the nominal carrier frequency of a signal in Hz.
+pub fn nominal_carrier_hz(spec: &SignalSpec) -> Result<f64, WaveformSynthesisError> {
+    catalog::lookup_nominal_parameters(spec).map(|parameters| parameters.carrier_hz)
+}
+
 /// Live object that synthesizes waveform blocks from static signal identity and
 /// block-local receive state.
 #[derive(Debug, Clone)]
