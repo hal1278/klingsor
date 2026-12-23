@@ -1,6 +1,9 @@
 [global]
 disable = ["MD013"]
 
+[per-file-ignores]
+"AGENTS.md" = ["MD041"]
+
 [MD003]
 style = "atx"
 
