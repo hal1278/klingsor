@@ -7,5 +7,5 @@
   "MD048": { "style": "backtick" },
   "MD049": { "style": "asterisk" },
   "MD050": { "style": "asterisk" },
-  "MD055": { "style": "no_leading_or_trailing" }
+  "MD055": { "style": "leading_and_trailing" }
 }

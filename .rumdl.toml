@@ -23,4 +23,4 @@ style = "asterisk"
 style = "asterisk"
 
 [MD055]
-style = "no_leading_or_trailing"
+style = "leading_and_trailing"
