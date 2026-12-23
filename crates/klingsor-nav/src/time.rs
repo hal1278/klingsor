@@ -1,4 +1,26 @@
+use core::fmt;
+
 use klingsor_domain::{GpstTime, ATTOSECONDS_PER_SECOND, SECONDS_PER_WEEK};
+
+pub(crate) struct WeekTowDisplay(pub(crate) GpstTime);
+
+impl fmt::Display for WeekTowDisplay {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0.to_week_tow() {
+            Some((week, tow)) => {
+                let as_val = tow.as_attoseconds();
+                let whole_s = as_val / ATTOSECONDS_PER_SECOND;
+                let rem_as = as_val % ATTOSECONDS_PER_SECOND;
+                if rem_as == 0 {
+                    write!(f, "week {week}, tow {whole_s} s")
+                } else {
+                    write!(f, "week {week}, tow {whole_s}.{rem_as:018} s")
+                }
+            }
+            None => write!(f, "{} as", self.0.attoseconds_since_epoch()),
+        }
+    }
+}
 
 pub(crate) const HALF_WEEK_SECONDS: i64 = SECONDS_PER_WEEK / 2;
 const FULL_WEEK_AS: u128 = (SECONDS_PER_WEEK as u128) * (ATTOSECONDS_PER_SECOND as u128);
@@ -99,5 +121,23 @@ mod tests {
         let max_adjusted = adjust_week(max_t, zero).unwrap();
         let max_diff = max_adjusted.checked_duration_since(zero).unwrap();
         assert!(max_diff >= -half_week && max_diff <= half_week);
+    }
+
+    #[test]
+    fn week_tow_display_preserves_exact_integer_and_sub_second_attoseconds() {
+        assert_eq!(
+            WeekTowDisplay(GpstTime::from_week_seconds(2427, 273_600.0).unwrap()).to_string(),
+            "week 2427, tow 273600 s"
+        );
+        let just_before_week_boundary = GpstTime::from_seconds_since_epoch(SECONDS_PER_WEEK)
+            - GpstDuration::from_attoseconds(1);
+        assert_eq!(
+            WeekTowDisplay(just_before_week_boundary).to_string(),
+            "week 0, tow 604799.999999999999999999 s"
+        );
+        assert_eq!(
+            WeekTowDisplay(GpstTime::from_attoseconds_since_epoch(-1)).to_string(),
+            "-1 as"
+        );
     }
 }

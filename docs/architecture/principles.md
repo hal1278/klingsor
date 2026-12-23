@@ -123,6 +123,8 @@ L1 C/A の navigation data bit は signal synthesis 側の code-specific input �
 
 signal-code dispatch は signal synthesis 側に閉じる.
 
+ここでの dispatch は waveform algorithm の選択を指す. 信号に対応する航法メッセージ種別と群遅延の解決は navigation data model が定義し, `klingsor-nav` が行う.
+
 engine は `SignalCode` ごとの waveform algorithm detail を知らない.
 
 engine は signal code ごとの synth implementation を直接 `match` しない.
