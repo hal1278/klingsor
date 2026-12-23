@@ -229,8 +229,7 @@ mod explicit_config {
         omitted_duration: "duration = \"0.005s\"" => "", "duration";
         duration_without_unit: "0.005s" => "0.005", "duration";
         zero_duration: "0.005s" => "0s", "duration";
-        duration_between_samples: "0.005s" => "0.0050000001s", "duration";
-        duration_between_blocks: "0.005s" => "0.0051s", "duration";
+        duration_between_samples: "0.005s" => "0.0050000001s", "not representable as an integer sample count";
         omitted_sample_rate: "sample_rate = 4092000" => "", "sample_rate";
         zero_sample_rate: "sample_rate = 4092000" => "sample_rate = 0", "sample_rate";
         negative_sample_rate: "sample_rate = 4092000" => "sample_rate = -1", "sample_rate";
@@ -302,6 +301,19 @@ mod explicit_config {
             &format!("{}[output]", &EXPLICIT[start..end]),
         );
         rejected_text(&config, RINEX_304, "states[1]: second initial state");
+    }
+
+    #[test]
+    fn duration_between_blocks() {
+        // 0.005 s is 20 460 samples, 20.46 blocks of 1000. Every whole sample
+        // count of a 1023-sample grid at this rate fills whole blocks.
+        let config = edited(EXPLICIT, "samples = 1023", "samples = 1000")
+            .replace("packet_samples = 4092", "packet_samples = 4000");
+        rejected_text(
+            &config,
+            RINEX_304,
+            "duration: run duration sample count must be a multiple of block samples",
+        );
     }
 
     #[test]
