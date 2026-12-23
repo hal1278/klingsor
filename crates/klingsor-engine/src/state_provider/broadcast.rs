@@ -134,12 +134,10 @@ impl BroadcastEphemerisSignalBlockStateProvider {
         let mut warnings = Vec::new();
         for signal in &topology.signals {
             let spec = signal.spec;
-            let parameters = lookup_nominal_parameters(&spec)
-                .map_err(|source| EngineError::WaveformSynthesis { source })?;
             model.check_run(spec, last_block.first_sample_index(), &mut warnings)?;
             signals.push(SignalState {
                 spec,
-                parameters,
+                parameters: lookup_nominal_parameters(spec.code),
                 block_end: None,
             });
         }
@@ -960,8 +958,7 @@ mod tests {
 
     #[test]
     fn code_phase_stays_within_one_period() {
-        let spec = SignalSpec::new(test_ephemeris().sat, SignalCode::L1CA);
-        let parameters = lookup_nominal_parameters(&spec).unwrap();
+        let parameters = lookup_nominal_parameters(SignalCode::L1CA);
         let chips = |time| code_phase_chips(time, &parameters);
         let epoch = GpstTime::from_seconds_since_epoch(1_450_000_000);
 

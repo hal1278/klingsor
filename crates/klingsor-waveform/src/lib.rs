@@ -50,7 +50,7 @@ impl WaveformSynthesizer {
             return Err(WaveformSynthesisError::OutputBufferLengthMismatch { expected, actual });
         }
 
-        let parameters = catalog::lookup_nominal_parameters(spec)?;
+        let parameters = catalog::lookup_nominal_parameters(spec.code);
         let carrier_hz = self.if_carrier_hz(parameters.carrier_hz, state.doppler_hz)?;
 
         match spec.code {
