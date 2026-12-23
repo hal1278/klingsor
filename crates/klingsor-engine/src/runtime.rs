@@ -1,5 +1,7 @@
 use core::fmt;
 use std::collections::HashSet;
+use std::io;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use klingsor_domain::{
@@ -9,7 +11,7 @@ use klingsor_domain::{
 use klingsor_nav::{BroadcastNavigationData, EarthOrientationSpec};
 use klingsor_waveform::WaveformSynthesisError;
 
-use crate::output::OutputSpec;
+use crate::output::{OutputSpec, PacketizationSpec};
 use crate::state_provider::SignalBlockStateProviderSpec;
 
 /// Semantic signal identifier that is stable within one run.
@@ -99,6 +101,8 @@ impl RuntimeScenario {
     ) -> Result<Self, EngineError> {
         validate_runtime_signal_inventory(&signals)?;
         let run_block_count = validate_run_duration(duration, block_spec)?;
+        // The packetization may have been built for another block grid.
+        PacketizationSpec::new(block_spec, output.packetization.packet_samples())?;
 
         Ok(Self {
             start_time,
@@ -314,6 +318,18 @@ pub enum EngineError {
         packet_samples: usize,
         block_samples: usize,
     },
+    /// Output codec input sample must be finite.
+    NonFiniteOutputSample { re: f32, im: f32 },
+    /// TCP output transport has no implementation yet.
+    TcpOutputNotImplemented,
+    /// Output file could not be created.
+    OutputTransportOpen { path: PathBuf, kind: io::ErrorKind },
+    /// Encoded output could not be written to the transport.
+    OutputTransportWrite { kind: io::ErrorKind },
+    /// Scenario start time is outside the 4-digit GPST calendar range (`0000..=9999`).
+    StartTimeOutOfCalendarRange,
+    /// Output sidecar file could not be written.
+    OutputSidecarWrite { path: PathBuf, kind: io::ErrorKind },
     /// Run duration must be strictly positive.
     NonPositiveRunDuration { duration: GpstDuration },
     /// Run duration must map to an integer sample count.
@@ -383,6 +399,24 @@ impl fmt::Display for EngineError {
                 f,
                 "packet sample count must be a multiple of block samples: packet_samples={packet_samples}, block_samples={block_samples}"
             ),
+            Self::NonFiniteOutputSample { re, im } => {
+                write!(f, "output sample must be finite: re={re}, im={im}")
+            }
+            Self::TcpOutputNotImplemented => {
+                f.write_str("TCP output transport is not implemented")
+            }
+            Self::OutputTransportOpen { path, kind } => {
+                write!(f, "failed to create output file {}: {kind}", path.display())
+            }
+            Self::OutputTransportWrite { kind } => {
+                write!(f, "failed to write output: {kind}")
+            }
+            Self::StartTimeOutOfCalendarRange => {
+                f.write_str("scenario start time is outside the 4-digit GPST calendar range")
+            }
+            Self::OutputSidecarWrite { path, kind } => {
+                write!(f, "failed to write output sidecar {}: {kind}", path.display())
+            }
             Self::NonPositiveRunDuration { duration } => write!(
                 f,
                 "run duration must be positive: duration_attoseconds={}",
@@ -552,6 +586,31 @@ mod tests {
         assert_eq!(scenario.navigation_message(), &navigation_message);
         assert_eq!(scenario.output(), &output);
         assert_eq!(scenario.run_block_count(), 2);
+    }
+
+    #[test]
+    fn packetization_for_another_block_grid_is_rejected() {
+        let other_grid = BlockSpec::new(SampleRateHz::new(1_000).unwrap(), 3).unwrap();
+        let mut output = output_for(block_spec());
+        output.packetization = PacketizationSpec::new(other_grid, 6).unwrap();
+
+        assert_eq!(
+            RuntimeScenario::new(
+                start_time(),
+                duration_for_samples(10),
+                block_spec(),
+                rf_channel(),
+                EarthOrientationSpec::RotationOnly,
+                signals(),
+                state_provider(),
+                NavigationMessageSpec::None,
+                output,
+            ),
+            Err(EngineError::PacketSamplesNotBlockMultiple {
+                packet_samples: 6,
+                block_samples: 10,
+            })
+        );
     }
 
     #[test]

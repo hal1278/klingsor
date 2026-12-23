@@ -1,204 +1,284 @@
+use std::fs::File;
+use std::io::{self, Write};
+use std::path::PathBuf;
+
 use klingsor_domain::BlockSpec;
 use num_complex::Complex32;
 
 use crate::runtime::{EngineError, RuntimeScenario};
 
-use super::OutputSpec;
+use super::sidecar::{tag_path, tag_text};
+use super::{OutputCodecSpec, OutputSpec, TransportSpec};
 
-/// Mutable output boundary for post-effects composite IQ blocks.
-#[derive(Debug, Clone)]
-pub struct OutputRunnerState {
-    block_spec: BlockSpec,
-    output: OutputSpec,
-    accepted_block_count: u64,
+/// Block and saturation counts produced by the output boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OutputSummary {
+    pub(crate) block_count: u64,
+    pub(crate) saturated_component_count: u64,
 }
 
-impl OutputRunnerState {
-    /// Creates output runner state from validated declarative output values.
-    #[must_use]
-    pub const fn new(block_spec: BlockSpec, output: OutputSpec) -> Self {
+/// Live output boundary for post-effects composite IQ blocks.
+///
+/// Blocks are encoded, gathered into packets, and written to `transport` one
+/// packet at a time. After an error the output is incomplete and the runner must
+/// be dropped.
+#[derive(Debug)]
+pub(crate) struct OutputRunnerState<W> {
+    block_samples: usize,
+    blocks_per_packet: usize,
+    codec: OutputCodecSpec,
+    transport: W,
+    sidecar: Option<(PathBuf, String)>,
+    packet: Vec<u8>,
+    packet_block_count: usize,
+    summary: OutputSummary,
+}
+
+impl OutputRunnerState<File> {
+    /// Creates the output file of a runtime scenario, replacing any existing
+    /// file, and stages the PocketSDR `.tag` sidecar to be written on finish.
+    pub(crate) fn open(scenario: &RuntimeScenario) -> Result<Self, EngineError> {
+        let output = scenario.output();
+        let path = match &output.transport {
+            TransportSpec::File { path } => path,
+            TransportSpec::Tcp { .. } => return Err(EngineError::TcpOutputNotImplemented),
+        };
+        let sidecar = tag_text(
+            output.codec,
+            scenario.start_time(),
+            scenario.block_spec(),
+            scenario.rf_channel(),
+        )?;
+
+        let file = File::create(path).map_err(|source| EngineError::OutputTransportOpen {
+            path: path.clone(),
+            kind: source.kind(),
+        })?;
+        let sidecar_path = tag_path(path);
+        match std::fs::remove_file(&sidecar_path) {
+            Ok(()) => {}
+            Err(source) if source.kind() == io::ErrorKind::NotFound => {}
+            Err(source) => {
+                return Err(EngineError::OutputSidecarWrite {
+                    path: sidecar_path,
+                    kind: source.kind(),
+                });
+            }
+        }
+
+        let mut runner = Self::new(scenario.block_spec(), output, file);
+        runner.sidecar = Some((sidecar_path, sidecar));
+        Ok(runner)
+    }
+}
+
+impl<W: Write> OutputRunnerState<W> {
+    /// `RuntimeScenario` guarantees that packets hold whole blocks.
+    fn new(block_spec: BlockSpec, output: &OutputSpec, transport: W) -> Self {
+        let block_samples = block_spec.block_samples();
         Self {
-            block_spec,
-            output,
-            accepted_block_count: 0,
+            block_samples,
+            blocks_per_packet: output.packetization.packet_samples() / block_samples,
+            codec: output.codec,
+            transport,
+            sidecar: None,
+            packet: Vec::new(),
+            packet_block_count: 0,
+            summary: OutputSummary {
+                block_count: 0,
+                saturated_component_count: 0,
+            },
         }
     }
 
-    /// Creates output runner state from a runtime scenario.
-    #[must_use]
-    pub fn from_runtime_scenario(scenario: &RuntimeScenario) -> Self {
-        Self::new(scenario.block_spec(), scenario.output().clone())
-    }
-
-    /// Returns the block grid expected by this output runner.
-    #[must_use]
-    pub const fn block_spec(&self) -> BlockSpec {
-        self.block_spec
-    }
-
-    /// Returns the preserved declarative output specification.
-    #[must_use]
-    pub const fn output(&self) -> &OutputSpec {
-        &self.output
-    }
-
-    /// Returns how many correctly sized blocks this runner has accepted.
-    #[must_use]
-    pub const fn accepted_block_count(&self) -> u64 {
-        self.accepted_block_count
-    }
-
-    /// Accepts one post-effects complex block at the output boundary.
-    pub fn accept_post_effects_block(&mut self, block: &[Complex32]) -> Result<(), EngineError> {
-        let expected = self.block_spec.block_samples();
+    /// Encodes one post-effects complex block and writes the packet it completes.
+    pub(crate) fn accept_post_effects_block(
+        &mut self,
+        block: &[Complex32],
+    ) -> Result<(), EngineError> {
+        let expected = self.block_samples;
         let actual = block.len();
-
         if actual != expected {
             return Err(EngineError::OutputBlockLengthMismatch { expected, actual });
         }
 
-        self.accepted_block_count += 1;
+        self.summary.saturated_component_count += self.codec.encode(block, &mut self.packet)?;
+        self.summary.block_count += 1;
+        self.packet_block_count += 1;
+
+        if self.packet_block_count == self.blocks_per_packet {
+            self.write_packet()?;
+        }
         Ok(())
+    }
+
+    /// Writes the remaining blocks as a shorter final packet, flushes, and
+    /// writes any pending sidecar file.
+    pub(crate) fn finish(mut self) -> Result<OutputSummary, EngineError> {
+        if self.packet_block_count > 0 {
+            self.write_packet()?;
+        }
+        self.transport.flush().map_err(write_error)?;
+        drop(self.transport);
+        if let Some((path, text)) = self.sidecar {
+            std::fs::write(&path, text).map_err(|source| EngineError::OutputSidecarWrite {
+                path,
+                kind: source.kind(),
+            })?;
+        }
+        Ok(self.summary)
+    }
+
+    fn write_packet(&mut self) -> Result<(), EngineError> {
+        self.transport
+            .write_all(&self.packet)
+            .map_err(write_error)?;
+        self.packet.clear();
+        self.packet_block_count = 0;
+        Ok(())
+    }
+}
+
+fn write_error(source: std::io::Error) -> EngineError {
+    EngineError::OutputTransportWrite {
+        kind: source.kind(),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use klingsor_nav::EarthOrientationSpec;
+    use std::io;
     use std::path::PathBuf;
 
-    use klingsor_domain::{
-        BlockSpec, Constellation, GpstDuration, GpstTime, SampleRateHz, SatelliteId,
-        SignalBlockState, SignalCode, SignalSpec,
-    };
+    use klingsor_domain::SampleRateHz;
 
     use super::*;
-    use crate::{
-        ExplicitInitialStateEntry, ExplicitProviderSpec, NavigationMessageSpec, OutputCodecSpec,
-        PacketizationSpec, RuntimeSignalEntry, RuntimeSignalId, SignalBlockStateProviderSpec,
-        TransportSpec,
-    };
+    use crate::PacketizationSpec;
+
+    const BLOCK_SAMPLES: usize = 4;
+
+    /// Transport that records each write as one packet.
+    #[derive(Default)]
+    struct PacketLog(Vec<Vec<u8>>);
+
+    impl Write for &mut PacketLog {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.push(bytes.to_vec());
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct FailingTransport;
+
+    impl Write for FailingTransport {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::StorageFull.into())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
 
     fn block_spec() -> BlockSpec {
-        BlockSpec::new(SampleRateHz::new(4_092_000).unwrap(), 32).unwrap()
+        BlockSpec::new(SampleRateHz::new(4_092_000).unwrap(), BLOCK_SAMPLES).unwrap()
     }
 
-    /// LO 10 kHz below GPS L1, keeping the IF well inside the Nyquist range.
-    fn rf_channel() -> klingsor_domain::RfChannelSpec {
-        klingsor_domain::RfChannelSpec::new(1_575_420_000.0 - 10_000.0).unwrap()
-    }
-
-    fn output_with_file_path(path: &str) -> OutputSpec {
+    fn output(packet_blocks: usize) -> OutputSpec {
         OutputSpec::new(
             OutputCodecSpec::PocketSdrInt8x2,
-            PacketizationSpec::new(block_spec(), block_spec().block_samples()).unwrap(),
+            PacketizationSpec::new(block_spec(), packet_blocks * BLOCK_SAMPLES).unwrap(),
             TransportSpec::File {
-                path: PathBuf::from(path),
+                path: PathBuf::from("no/such/directory/out.bin"),
             },
         )
     }
 
-    fn gps_signal(number: u16) -> SignalSpec {
-        SignalSpec::new(
-            SatelliteId::new(Constellation::Gps, number),
-            SignalCode::L1CA,
-        )
+    fn packets(packet_blocks: usize, block_count: usize) -> Vec<Vec<u8>> {
+        let mut log = PacketLog::default();
+        let mut runner = OutputRunnerState::new(block_spec(), &output(packet_blocks), &mut log);
+        for block_index in 0..block_count {
+            let block: Vec<_> = (0..BLOCK_SAMPLES)
+                .map(|i| Complex32::new((block_index * BLOCK_SAMPLES + i) as f32 / 127.0, 0.0))
+                .collect();
+            runner.accept_post_effects_block(&block).unwrap();
+        }
+        runner.finish().unwrap();
+        log.0
     }
 
-    fn state(amplitude: f32) -> SignalBlockState {
-        SignalBlockState {
-            doppler_hz: 0.0,
-            code_phase_chips: 0.0,
-            carrier_phase_cycles: 0.0,
-            amplitude,
+    #[test]
+    fn packet_lengths_follow_packetization_with_a_shorter_final_packet() {
+        let lengths = |packet_blocks, block_count| -> Vec<usize> {
+            packets(packet_blocks, block_count)
+                .iter()
+                .map(Vec::len)
+                .collect()
+        };
+
+        assert_eq!(lengths(1, 3), [8, 8, 8]);
+        assert_eq!(lengths(2, 4), [16, 16]);
+        assert_eq!(lengths(2, 5), [16, 16, 8]);
+    }
+
+    #[test]
+    fn packetization_does_not_change_the_byte_stream() {
+        let expected: Vec<u8> = (0..5 * BLOCK_SAMPLES as u8).flat_map(|i| [i, 0]).collect();
+
+        for packet_blocks in 1..=6 {
+            assert_eq!(packets(packet_blocks, 5).concat(), expected);
         }
     }
 
-    fn explicit_state_provider_spec() -> SignalBlockStateProviderSpec {
-        SignalBlockStateProviderSpec::Explicit(ExplicitProviderSpec::new(vec![
-            ExplicitInitialStateEntry::new(RuntimeSignalId::new(1), state(1.0)),
-        ]))
-    }
-
-    fn runtime_scenario(output: OutputSpec) -> RuntimeScenario {
-        RuntimeScenario::new(
-            GpstTime::from_nanoseconds_since_epoch(123_456_789),
-            GpstDuration::from_milliseconds(8),
-            block_spec(),
-            rf_channel(),
-            EarthOrientationSpec::RotationOnly,
-            vec![RuntimeSignalEntry::new(
-                RuntimeSignalId::new(1),
-                gps_signal(1),
-            )],
-            explicit_state_provider_spec(),
-            NavigationMessageSpec::None,
-            output,
-        )
-        .unwrap()
+    #[test]
+    fn packet_longer_than_the_run_is_written_once() {
+        assert_eq!(packets(usize::MAX / BLOCK_SAMPLES, 3).len(), 1);
     }
 
     #[test]
-    fn output_runner_preserves_output_spec() {
-        let output = output_with_file_path("out.iq");
-        let runner = OutputRunnerState::new(block_spec(), output.clone());
-
-        assert_eq!(runner.output(), &output);
-        assert_eq!(runner.output().codec, OutputCodecSpec::PocketSdrInt8x2);
-    }
-
-    #[test]
-    fn output_runner_construction_does_not_open_file_paths_or_bind_tcp_sockets() {
-        let file_runner = OutputRunnerState::new(
-            block_spec(),
-            output_with_file_path("no/such/directory/out.iq"),
-        );
-        let tcp_runner = OutputRunnerState::new(
-            block_spec(),
-            OutputSpec::new(
-                OutputCodecSpec::PocketSdrInt8x2,
-                PacketizationSpec::new(block_spec(), block_spec().block_samples()).unwrap(),
-                TransportSpec::Tcp {
-                    bind: "127.0.0.1:1".parse().unwrap(),
-                },
-            ),
-        );
-
-        assert_eq!(file_runner.block_spec(), block_spec());
-        assert_eq!(tcp_runner.block_spec(), block_spec());
-    }
-
-    #[test]
-    fn output_runner_from_runtime_scenario_preserves_output_spec_without_io() {
-        let output = output_with_file_path("no/such/directory/out.iq");
-        let scenario = runtime_scenario(output.clone());
-        let runner = OutputRunnerState::from_runtime_scenario(&scenario);
-
-        assert_eq!(runner.output(), &output);
-    }
-
-    #[test]
-    fn output_runner_accepts_correctly_sized_complex32_block() {
-        let mut runner = OutputRunnerState::new(block_spec(), output_with_file_path("out.iq"));
-        let block = vec![Complex32::new(1.0, -1.0); block_spec().block_samples()];
-
-        runner.accept_post_effects_block(&block).unwrap();
-
-        assert_eq!(runner.accepted_block_count(), 1);
-    }
-
-    #[test]
-    fn output_runner_rejects_incorrectly_sized_complex32_block() {
-        let mut runner = OutputRunnerState::new(block_spec(), output_with_file_path("out.iq"));
-        let block = vec![Complex32::new(1.0, -1.0); block_spec().block_samples() - 1];
+    fn output_runner_rejects_incorrectly_sized_block() {
+        let mut runner = OutputRunnerState::new(block_spec(), &output(1), Vec::new());
 
         assert_eq!(
-            runner.accept_post_effects_block(&block),
+            runner.accept_post_effects_block(&[Complex32::new(1.0, -1.0); BLOCK_SAMPLES - 1]),
             Err(EngineError::OutputBlockLengthMismatch {
-                expected: block_spec().block_samples(),
-                actual: block_spec().block_samples() - 1,
+                expected: BLOCK_SAMPLES,
+                actual: BLOCK_SAMPLES - 1,
             })
         );
-        assert_eq!(runner.accepted_block_count(), 0);
+    }
+
+    #[test]
+    fn saturated_components_accumulate_across_blocks() {
+        let mut runner = OutputRunnerState::new(block_spec(), &output(1), Vec::new());
+        for _ in 0..2 {
+            runner
+                .accept_post_effects_block(&[Complex32::new(2.0, 0.0); BLOCK_SAMPLES])
+                .unwrap();
+        }
+
+        assert_eq!(
+            runner.finish(),
+            Ok(OutputSummary {
+                block_count: 2,
+                saturated_component_count: 8,
+            })
+        );
+    }
+
+    #[test]
+    fn transport_write_failure_is_reported() {
+        let mut runner = OutputRunnerState::new(block_spec(), &output(1), FailingTransport);
+
+        assert_eq!(
+            runner.accept_post_effects_block(&[Complex32::new(0.0, 0.0); BLOCK_SAMPLES]),
+            Err(EngineError::OutputTransportWrite {
+                kind: io::ErrorKind::StorageFull,
+            })
+        );
     }
 }
