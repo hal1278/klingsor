@@ -13,9 +13,11 @@ use num_complex::Complex32;
 
 mod catalog;
 mod code_input;
+mod code_input_provider;
 mod l1ca;
 
 pub use code_input::{CodeSynthesisInput, L1CaSynthesisInput};
+pub use code_input_provider::{CodeSynthesisInputError, CodeSynthesisInputProvider};
 
 /// Live object that synthesizes waveform blocks from static signal identity and
 /// block-local receive state.

@@ -67,6 +67,9 @@ engine は code-specific synthesis input の内容を解釈しない.
 
 navigation message の内容, つまり LNAV subframe and word の生成および ephemeris selection の契約は `navigation_data_model.md` が所有する.
 `CodeSynthesisInputProvider` は `SignalBlockState` と各信号の SV transmission timing (`tx_times` の対応要素) から, 該当 block が覆う連続 LNAV ビット符号列 (浮動小数点境界での配列外を防ぐための上限側 1 ビットの安全余裕を含む) を `out` へ in-place で詰める.
+`code_phase_chips` と `tx_times` の対応要素は同一時刻を表さなければならない.
+コードエポック境界の近傍では丸めにより両者が境界の異なる側に落ち得るため, `code_phase_chips` を正とし, これと最も近くなるコードエポックを `tx_times` から選ぶ.
+選んだエポックで残る差が 0.001 chip (約 1 ns) を超える場合は丸めではなく不整合とみなし, explicit error とする.
 信号ごとの現在 30 秒フレームキャッシュと `bit_signs` 領域の再利用により, 定常 block loop でヒープ確保を行わない.
 
 `NavigationMessageSpec::None` の run (`Explicit` またはデータなし幾何テストの `BroadcastEphemeris`) では, data bit を固定した input (`+1.0`) を供給する.
