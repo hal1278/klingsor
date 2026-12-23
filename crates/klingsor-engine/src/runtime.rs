@@ -10,8 +10,9 @@ use klingsor_domain::{
 };
 use klingsor_nav::{BroadcastNavigationData, EarthOrientationSpec};
 use klingsor_waveform::WaveformSynthesisError;
+use num_complex::Complex32;
 
-use crate::output::{OutputSpec, PacketizationSpec};
+use crate::output::{OutputCodecSpec, OutputSpec, PacketizationSpec};
 use crate::state_provider::SignalBlockStateProviderSpec;
 
 /// Semantic signal identifier that is stable within one run.
@@ -103,6 +104,7 @@ impl RuntimeScenario {
         let run_block_count = validate_run_duration(duration, block_spec)?;
         // The packetization may have been built for another block grid.
         PacketizationSpec::new(block_spec, output.packetization.packet_samples())?;
+        validate_buffer_sizes(block_spec, output.packetization)?;
 
         Ok(Self {
             start_time,
@@ -242,6 +244,27 @@ pub enum NavigationMessageSpec {
     Broadcast(Arc<BroadcastNavigationData>),
 }
 
+/// Rejects sample counts whose buffers exceed the `isize::MAX` byte limit of
+/// one allocation. Smaller buffers can still exhaust memory.
+fn validate_buffer_sizes(
+    block_spec: BlockSpec,
+    packetization: PacketizationSpec,
+) -> Result<(), EngineError> {
+    let fits = |samples: usize, bytes_per_sample: usize| {
+        samples <= isize::MAX.unsigned_abs() / bytes_per_sample
+    };
+
+    let block_samples = block_spec.block_samples();
+    if !fits(block_samples, size_of::<Complex32>()) {
+        return Err(EngineError::BlockBufferTooLarge { block_samples });
+    }
+    let packet_samples = packetization.packet_samples();
+    if !fits(packet_samples, OutputCodecSpec::BYTES_PER_SAMPLE) {
+        return Err(EngineError::PacketBufferTooLarge { packet_samples });
+    }
+    Ok(())
+}
+
 fn validate_run_duration(
     duration: GpstDuration,
     block_spec: BlockSpec,
@@ -318,6 +341,10 @@ pub enum EngineError {
         packet_samples: usize,
         block_samples: usize,
     },
+    /// One block of samples cannot be allocated.
+    BlockBufferTooLarge { block_samples: usize },
+    /// One output packet cannot be allocated.
+    PacketBufferTooLarge { packet_samples: usize },
     /// Output codec input sample must be finite.
     NonFiniteOutputSample { re: f32, im: f32 },
     /// TCP output transport has no implementation yet.
@@ -399,6 +426,12 @@ impl fmt::Display for EngineError {
                 f,
                 "packet sample count must be a multiple of block samples: packet_samples={packet_samples}, block_samples={block_samples}"
             ),
+            Self::BlockBufferTooLarge { block_samples } => {
+                write!(f, "block buffer is too large: block_samples={block_samples}")
+            }
+            Self::PacketBufferTooLarge { packet_samples } => {
+                write!(f, "packet buffer is too large: packet_samples={packet_samples}")
+            }
             Self::NonFiniteOutputSample { re, im } => {
                 write!(f, "output sample must be finite: re={re}, im={im}")
             }
@@ -1072,5 +1105,34 @@ mod tests {
             tcp_output,
         )
         .unwrap();
+    }
+
+    #[test]
+    fn unallocatable_block_and_packet_buffers_are_rejected() {
+        let largest_block = isize::MAX.unsigned_abs() / 8;
+        let largest_packet = isize::MAX.unsigned_abs() / 2;
+        let check = |block_samples, packet_samples| {
+            let block_spec =
+                BlockSpec::new(SampleRateHz::new(1_000).unwrap(), block_samples).unwrap();
+            validate_buffer_sizes(
+                block_spec,
+                PacketizationSpec::new(block_spec, packet_samples).unwrap(),
+            )
+        };
+
+        assert_eq!(check(largest_block, largest_block), Ok(()));
+        assert_eq!(
+            check(largest_block + 1, largest_block + 1),
+            Err(EngineError::BlockBufferTooLarge {
+                block_samples: largest_block + 1
+            })
+        );
+        assert_eq!(check(1, largest_packet), Ok(()));
+        assert_eq!(
+            check(1, largest_packet + 1),
+            Err(EngineError::PacketBufferTooLarge {
+                packet_samples: largest_packet + 1
+            })
+        );
     }
 }

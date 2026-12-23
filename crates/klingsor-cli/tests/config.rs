@@ -305,6 +305,24 @@ mod explicit_config {
     }
 
     #[test]
+    fn unallocatable_block_is_rejected() {
+        // 2^61 samples in one block of one second.
+        let huge = "2305843009213693952";
+        let config = edited(EXPLICIT, "0.005s", "1s")
+            .replace("4092000", huge)
+            .replace("samples = 1023", &format!("samples = {huge}"))
+            .replace(
+                "packet_samples = 4092\n",
+                &format!("packet_samples = {huge}\n"),
+            );
+        rejected_text(
+            &config,
+            RINEX_304,
+            "block.samples: block buffer is too large",
+        );
+    }
+
+    #[test]
     fn tcp_transport_is_a_valid_config() {
         let config = edited(
             EXPLICIT,

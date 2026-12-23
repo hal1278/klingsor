@@ -164,8 +164,15 @@ fn normalize(config: &FileConfig, base_dir: &Path) -> Result<LoadedScenario, Cli
         navigation_message,
         output,
     )
-    // Signals and packetization are already validated, leaving the duration.
-    .map_err(|error| CliError::field("duration", error))?;
+    // Signals and packetization are already validated.
+    .map_err(|error| {
+        let field = match error {
+            EngineError::BlockBufferTooLarge { .. } => "block.samples",
+            EngineError::PacketBufferTooLarge { .. } => "output.packet_samples",
+            _ => "duration",
+        };
+        CliError::field(field, error)
+    })?;
 
     Ok(LoadedScenario { scenario, warnings })
 }
