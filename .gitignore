@@ -1,0 +1,9 @@
+/target/
+
+.agents
+.claude
+.codex
+.rumdl_cache
+
+.vscode
+.zed
