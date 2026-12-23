@@ -140,8 +140,18 @@ mod tests {
         code_phase_chips: f64,
         input: L1CaSynthesisInput,
     ) -> Result<Vec<f32>, WaveformSynthesisError> {
+        synthesize_at(SAMPLE_RATE_HZ, samples, doppler_hz, code_phase_chips, input)
+    }
+
+    fn synthesize_at(
+        sample_rate_hz: u64,
+        samples: usize,
+        doppler_hz: f64,
+        code_phase_chips: f64,
+        input: L1CaSynthesisInput,
+    ) -> Result<Vec<f32>, WaveformSynthesisError> {
         let block_spec =
-            BlockSpec::new(SampleRateHz::new(SAMPLE_RATE_HZ).unwrap(), samples).unwrap();
+            BlockSpec::new(SampleRateHz::new(sample_rate_hz).unwrap(), samples).unwrap();
         let rf_channel = RfChannelSpec::new(L1_HZ + doppler_hz).unwrap();
         let state = SignalBlockState {
             doppler_hz,
@@ -193,6 +203,38 @@ mod tests {
                 let expected = bit_signs[chips / 20_460] * l1ca_chip(assignment, chips % 1023);
                 assert_eq!(actual, expected, "direction {direction}, sample {index}");
             }
+        }
+    }
+
+    #[test]
+    fn edges_on_a_sample_are_exact_at_zero_doppler() {
+        // At 4 MHz every bit edge falls on a sample, such as 240_000 for the third.
+        const SAMPLES: usize = 250_000;
+        let bit_signs = [1.0, -1.0, 1.0, -1.0];
+        let assignment = L1CaAssignment::for_satellite(GPS).unwrap();
+        let out = synthesize_at(4_000_000, SAMPLES, 0.0, 0.0, lnav_bits(0, &bit_signs)).unwrap();
+
+        for (index, &actual) in out.iter().enumerate() {
+            let chips = index * 1_023 / 4_000;
+            let expected = bit_signs[chips / 20_460] * l1ca_chip(assignment, chips % 1023);
+            assert_eq!(actual, expected, "sample {index}");
+        }
+    }
+
+    #[test]
+    fn code_phase_just_below_a_bit_edge_stays_in_the_bit() {
+        // Added to 19 code epochs, this phase rounds up to a full bit.
+        let code_phase_chips = 1_022.999_999_999_999;
+        assert_eq!(19.0 * 1_023.0 + code_phase_chips, 20_460.0);
+        let assignment = L1CaAssignment::for_satellite(GPS).unwrap();
+
+        // One of the two signs differs from the sample of the next bit.
+        for sign in [-1.0, 1.0] {
+            let out = synthesize(2, 0.0, code_phase_chips, lnav_bits(19, &[sign, 1.0])).unwrap();
+            assert_eq!(
+                out,
+                [sign * l1ca_chip(assignment, 1022), l1ca_chip(assignment, 0)]
+            );
         }
     }
 
