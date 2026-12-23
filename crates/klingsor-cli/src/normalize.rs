@@ -228,27 +228,24 @@ fn signal_spec(
     code: SignalCodeConfig,
     path: &str,
 ) -> Result<SignalSpec, CliError> {
-    let (constellation, prn_range) = match constellation {
-        ConstellationConfig::Gps => (Constellation::Gps, 1..=32),
-        ConstellationConfig::Qzss => (Constellation::Qzss, 193..=202),
+    let constellation = match constellation {
+        ConstellationConfig::Gps => Constellation::Gps,
+        ConstellationConfig::Qzss => Constellation::Qzss,
     };
-    if !prn_range.contains(&satellite) {
+    let satellite = SatelliteId::new(constellation, satellite);
+    if !satellite.is_valid() {
         return Err(CliError::field(
             format!("{path}.satellite"),
             format!(
-                "{constellation:?} PRN must be in {}..={}, got {satellite}",
-                prn_range.start(),
-                prn_range.end()
+                "{} is outside the {constellation:?} PRN range",
+                satellite.number
             ),
         ));
     }
     let code = match code {
         SignalCodeConfig::L1ca => SignalCode::L1CA,
     };
-    Ok(SignalSpec::new(
-        SatelliteId::new(constellation, satellite),
-        code,
-    ))
+    Ok(SignalSpec::new(satellite, code))
 }
 
 /// Keeps the configured order and numbers the signals from 1.
