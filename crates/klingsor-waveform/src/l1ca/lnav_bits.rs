@@ -35,8 +35,9 @@ impl LnavBitSource {
         }
     }
 
-    /// Writes the bits covering one block and one bit beyond it into `out`,
-    /// reusing its storage.
+    /// Writes the bits covering one block into `out`, reusing its storage.
+    ///
+    /// One more bit follows unless it begins a frame that cannot be generated.
     pub(crate) fn fill(
         &mut self,
         navigation: &BroadcastNavigationData,
@@ -69,7 +70,7 @@ impl LnavBitSource {
         let last_bit = counter.bit_index_at(block_spec.block_samples() - 1) as usize;
         let bit_signs = reset(out, epoch_in_bit);
         bit_signs.reserve(max_bits(block_spec, parameters));
-        self.push_bit_signs(navigation, first_bit_start, last_bit + 2, bit_signs)
+        self.push_bit_signs(navigation, first_bit_start, last_bit + 1, bit_signs)
     }
 
     /// Returns the code epoch, counted from the GPST epoch, to which
@@ -110,11 +111,12 @@ impl LnavBitSource {
         Ok(time.div_euclid(CODE_EPOCH_ATTOSECONDS) + epoch_offset as i128)
     }
 
+    /// Appends `required_bits` bits and, where its frame is available, one more.
     fn push_bit_signs(
         &mut self,
         navigation: &BroadcastNavigationData,
         first_bit_start: GpstTime,
-        bit_count: usize,
+        required_bits: usize,
         bit_signs: &mut Vec<f32>,
     ) -> Result<(), CodeSynthesisInputError> {
         let mut frame_start =
@@ -124,8 +126,13 @@ impl LnavBitSource {
         let mut bit_index =
             ((first_bit_start - frame_start).as_attoseconds() / LNAV_BIT_ATTOSECONDS) as usize;
 
+        let bit_count = required_bits + 1;
         while bit_signs.len() < bit_count {
-            let frame = self.frame(navigation, frame_start)?;
+            let frame = match self.frame(navigation, frame_start) {
+                Ok(frame) => frame,
+                Err(_) if bit_signs.len() >= required_bits => break,
+                Err(error) => return Err(error),
+            };
             let end = LNAV_FRAME_BITS.min(bit_index + bit_count - bit_signs.len());
             bit_signs
                 .extend((bit_index..end).map(|index| if frame.bit(index) { -1.0 } else { 1.0 }));

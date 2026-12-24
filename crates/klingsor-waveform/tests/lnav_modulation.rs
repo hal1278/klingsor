@@ -521,14 +521,23 @@ fn rejects_satellites_and_times_without_an_ephemeris() {
     );
 
     // The last frame with an eligible record starts 7200 s after `toe`.
-    let mut provider = provider(&[record(0, 1)], 1);
-    assert!(fill(&mut provider, state(0.0, 0.0), at(7_229_979)).is_ok());
-    assert_eq!(
-        fill(&mut provider, state(0.0, 0.0), at(7_230_000)),
-        Err(EphemerisSelectionError::NoEligibleRecord {
-            sat: GPS,
-            selection_time: at(7_230_000)
-        }
-        .into())
-    );
+    let eph = record(0, 1);
+    let last_frame = frame_signs(&[(&eph, 7_200)]);
+    let no_record = Err(EphemerisSelectionError::NoEligibleRecord {
+        sat: GPS,
+        selection_time: at(7_230_000),
+    }
+    .into());
+    // Blocks of 10 ms, up to the last one that ends within the frame.
+    let mut provider = provider(&[eph], 10);
+    for (start_ms, expected) in [
+        (7_229_960, Ok((0, last_frame[1498..].to_vec()))),
+        (7_229_980, Ok((0, last_frame[1499..].to_vec()))),
+        (7_229_990, Ok((10, last_frame[1499..].to_vec()))),
+        (7_229_991, no_record.clone()),
+        (7_230_000, no_record),
+    ] {
+        let actual = fill(&mut provider, state(0.0, 0.0), at(start_ms));
+        assert_eq!(actual, expected, "start {start_ms} ms");
+    }
 }
