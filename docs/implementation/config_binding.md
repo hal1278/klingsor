@@ -9,49 +9,45 @@ architecture concept の意味は `../architecture/` が定義する.
 
 root config type は `FileConfig` とする.
 
+config file の形式は TOML とする.
+
 minimum config shape は次である.
 
-```yaml
-start_time: 2026-01-01T00:00:00 GPST
-duration: 90s
-sample_rate: 4092000
+```toml
+start_time = "2026-01-01T00:00:00 GPST"
+duration = "90s"
+sample_rate = 4092000
+earth_orientation = "rotation_only"
 
-block:
-  samples: 1023
+signals = [{ constellation = "gps", satellite = 1, code = "l1ca" }]
 
-rf_channel:
-  lo_frequency_hz: 1575420000
+[block]
+samples = 1023
 
-earth_orientation: rotation_only
+[rf_channel]
+lo_frequency_hz = 1575420000
 
-receiver:
-  frame: ecef
-  position_m: [0.0, 0.0, 0.0]
-  clock_bias_s: 0.0
-  clock_drift_s_per_s: 0.0
+[receiver]
+frame = "ecef"
+position_m = [0.0, 0.0, 0.0]
+clock_bias_s = 0.0
+clock_drift_s_per_s = 0.0
 
-navigation:
-  rinex_nav: scenario.nav
-  messages: [lnav]
+[navigation]
+rinex_nav = "scenario.nav"
+messages = ["lnav"]
 
-signals:
-  - constellation: gps
-    satellite: 1
-    code: l1ca
+[state_provider]
+kind = "broadcast_ephemeris"
 
-state_provider:
-  kind: broadcast_ephemeris
+[output]
+codec = "pocketsdr_int8x2"
+packet_samples = 4092
+transport = { kind = "file", path = "out.iq" }
 
-output:
-  codec: pocketsdr_int8x2
-  packet_samples: 4092
-  transport:
-    kind: file
-    path: out.iq
-
-effects:
-  awgn_sigma: 0.0
-  awgn_seed: 12345
+[effects]
+awgn_sigma = 0.0
+awgn_seed = 12345
 ```
 
 config file 内の相対 path (`navigation.rinex_nav`, `output.transport.path`) は, config file がある directory を起点に解決する.
