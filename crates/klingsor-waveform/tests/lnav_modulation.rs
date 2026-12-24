@@ -409,13 +409,14 @@ fn inputs_follow_dense_signal_order() {
 
 #[test]
 fn bit_sign_storage_is_reused_across_blocks() {
-    let mut provider = provider(&[record(0, 1), record(7_200, 2)], 50);
+    let mut provider = provider(&[record(0, 1), record(7_200, 2)], 1_000);
     let mut out = [CodeSynthesisInput::default()];
     let mut storage = None;
-    // Every start within a bit, on both sides of the ephemeris switch.
+    // Every start within a bit, on both sides of the ephemeris switch, from the
+    // lowest to the highest accepted Doppler.
     for index in 0..60_i64 {
         let time = at(3_598_500 + 51 * index);
-        let state = state(100.0 * (index - 30) as f64, 0.0);
+        let state = state(L1_HZ * (index - 30) as f64 / 30.001, 0.0);
         provider
             .fill_block_inputs(epoch(), &[state], &[Some(time)], &mut out)
             .unwrap();
@@ -488,6 +489,22 @@ fn rejects_mismatched_buffers_and_missing_transmission_time() {
         ),
         Err(CodeSynthesisInputError::MissingTransmissionTime { satellite: GPS })
     );
+}
+
+#[test]
+fn rejects_times_without_a_gps_week() {
+    let mut provider = provider(&[record(0, 1)], 1);
+    for attoseconds in [i128::MIN, -1, i128::MAX] {
+        let time = GpstTime::from_attoseconds_since_epoch(attoseconds);
+        let error = fill(&mut provider, state(0.0, code_phase(time)), time).unwrap_err();
+        assert!(matches!(
+            error,
+            CodeSynthesisInputError::EphemerisSelection {
+                source: EphemerisSelectionError::TimeOutOfRange { .. }
+            }
+        ));
+        assert!(std::error::Error::source(&error).is_some());
+    }
 }
 
 #[test]

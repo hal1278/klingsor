@@ -59,9 +59,11 @@ impl LnavBitSource {
         let code_epoch = self.code_epoch(state.code_phase_chips, tx_time)?;
         let epochs_per_bit = i128::from(CODE_EPOCHS_PER_LNAV_BIT);
         let epoch_in_bit = code_epoch.rem_euclid(epochs_per_bit) as u8;
-        let first_bit_start = GpstTime::from_attoseconds_since_epoch(
-            code_epoch.div_euclid(epochs_per_bit) * LNAV_BIT_ATTOSECONDS,
-        );
+        let first_bit_start = code_epoch
+            .div_euclid(epochs_per_bit)
+            .checked_mul(LNAV_BIT_ATTOSECONDS)
+            .map(GpstTime::from_attoseconds_since_epoch)
+            .ok_or(EphemerisSelectionError::TimeOutOfRange { time: tx_time })?;
 
         let counter = ChipCounter::new(block_spec, parameters, state, epoch_in_bit);
         let last_bit = counter.bit_index_at(block_spec.block_samples() - 1) as usize;
@@ -156,12 +158,16 @@ impl LnavBitSource {
     }
 }
 
-/// Upper limit of the bits written per block for any start within a bit, with
-/// one bit of slack for Doppler.
+/// Upper limit of the bits written per block for any accepted state.
+///
+/// Doppler below the carrier frequency keeps the code rate below twice the
+/// nominal rate. The block can begin up to one full bit after the start of the
+/// first bit, and one bit follows the last sample.
 fn max_bits(block_spec: BlockSpec, parameters: NominalSignalParameters) -> usize {
-    let block_chips = block_spec.block_samples() as f64 * parameters.code_rate_chips_per_second
-        / block_spec.sample_rate_hz().get() as f64;
-    (block_chips / CHIPS_PER_LNAV_BIT as f64) as usize + 4
+    let block_chips =
+        block_spec.block_samples() as f64 * 2.0 * parameters.code_rate_chips_per_second
+            / block_spec.sample_rate_hz().get() as f64;
+    (block_chips / CHIPS_PER_LNAV_BIT as f64) as usize + 3
 }
 
 /// Makes `out` an empty LNAV bit sequence and returns its sign buffer.

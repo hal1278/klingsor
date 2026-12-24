@@ -180,13 +180,23 @@ impl fmt::Display for CodeSynthesisInputError {
                 "{:?} PRN {}: code phase {code_phase_chips} differs from the SV transmission time by {residual_chips} chips",
                 satellite.constellation, satellite.number
             ),
-            Self::EphemerisSelection { source } => source.fmt(f),
-            Self::LnavEncoding { source } => source.fmt(f),
+            Self::EphemerisSelection { source } => {
+                write!(f, "ephemeris selection failed: {source}")
+            }
+            Self::LnavEncoding { source } => write!(f, "LNAV encoding failed: {source}"),
         }
     }
 }
 
-impl std::error::Error for CodeSynthesisInputError {}
+impl std::error::Error for CodeSynthesisInputError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::EphemerisSelection { source } => Some(source),
+            Self::LnavEncoding { source } => Some(source),
+            _ => None,
+        }
+    }
+}
 
 impl From<EphemerisSelectionError> for CodeSynthesisInputError {
     fn from(source: EphemerisSelectionError) -> Self {
