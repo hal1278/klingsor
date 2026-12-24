@@ -61,7 +61,8 @@ static void compare_ephemeris(const eph_t *dec, const eph_t *src, gtime_t start,
     check(dec->sva == src->sva, id, "sva");
     check(dec->svh == src->svh, id, "svh");
     check(dec->code == src->code, id, "code");
-    check(dec->flag == src->flag, id, "flag");
+    /* QZSS fixes the flag to 1; readrnx reads a blank field as 0. */
+    check(dec->flag == (sys == SYS_QZS ? 1 : src->flag), id, "flag");
     check((dec->fit == 0.0) == extended, id, "fit");
     check(same_broadcast_time(dec->toe, src->toe, 1024 * WEEK), id, "toe");
     /* decode_frame assigns toc to the week of toe; the message only carries its time of week. */

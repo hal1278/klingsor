@@ -94,7 +94,7 @@ pub struct LnavFrame {
 impl LnavFrame {
     /// Encodes the frame starting at `frame_start` (a 30 s boundary of the GPS week).
     ///
-    /// Subframes 1 to 3 carry `eph`, subframes 4 and 5 dummy SV pages. The week number is
+    /// Subframes 1 to 3 carry `eph`, subframes 4 and 5 dummy pages. The week number is
     /// that of `frame_start`. Real values are rounded to the nearest LSB; angles are not
     /// wrapped into the two's-complement range. Whether `eph` is valid at `frame_start` is
     /// not checked (see [`super::select_lnav_ephemeris`]).
@@ -112,8 +112,8 @@ impl LnavFrame {
             (1, subframe1_data(eph, week)?),
             (2, subframe2_data(eph)?),
             (3, subframe3_data(eph)?),
-            (4, dummy_sv_data()),
-            (5, dummy_sv_data()),
+            (4, dummy_page_data(eph.sat.constellation)),
+            (5, dummy_page_data(eph.sat.constellation)),
         ];
         Ok(Self {
             start: frame_start,
@@ -179,7 +179,8 @@ fn subframe1_data(eph: &LnavEphemeris, week: u32) -> Result<SubframeData, LnavEn
     let iodc = field("iodc", f64::from(eph.iodc), 10)?;
     let flag = match eph.flag {
         None if gps => return Err(missing(eph.sat, "flag")),
-        flag => u32::from(flag.unwrap_or(false)),
+        // IS-QZSS-PNT-006 Section 4.1.2.3 (6) fixes the QZSS flag to 1.
+        flag => u32::from(flag.unwrap_or(true)),
     };
     let tgd = match eph.tgd {
         None if gps => return Err(missing(eph.sat, "tgd")),
@@ -265,11 +266,19 @@ fn subframe3_data(eph: &LnavEphemeris) -> Result<SubframeData, LnavEncodingError
     ])
 }
 
-/// Dummy SV page (IS-GPS-200 Section 20.3.3.5.1): data ID `01`, SV ID 0, alternating bits.
-const fn dummy_sv_data() -> SubframeData {
+/// Page without almanac, ionosphere, or UTC data: SV ID 0 and alternating bits.
+///
+/// GPS sends a dummy SV page with data ID 1 (IS-GPS-200 Section 20.3.3.5.1). QZSS defines
+/// only data ID 3, for which SV ID 0 marks a subframe in test mode that users must ignore
+/// (IS-QZSS-PNT-006 Table 4.1.2-2).
+const fn dummy_page_data(constellation: Constellation) -> SubframeData {
     const ALTERNATING: u32 = 0xAA_AAAA;
+    let data_id = match constellation {
+        Constellation::Gps => 0b01,
+        Constellation::Qzss => 0b11,
+    };
     [
-        (0b01 << 22) | (ALTERNATING >> 8),
+        (data_id << 22) | (ALTERNATING >> 8),
         ALTERNATING,
         ALTERNATING,
         ALTERNATING,
@@ -499,16 +508,22 @@ mod tests {
     }
 
     #[test]
-    fn subframes_4_and_5_are_dummy_sv_pages() {
-        let frame = encode(&gps_ephemeris());
-        for subframe in [4, 5] {
-            assert_eq!(read(&frame, subframe, &[(61, 2)]), 0b01);
-            assert_eq!(read(&frame, subframe, &[(63, 6)]), 0);
-            assert_eq!(read(&frame, subframe, &[(69, 16)]), 0xAAAA);
+    fn subframes_4_and_5_are_dummy_pages() {
+        let gps = encode(&gps_ephemeris());
+        let qzss = encode(&test_ephemeris(QZSS, gpst(2427, 273_600.0)));
+        for (frame, subframe, data_id) in [
+            (&gps, 4, 0b01),
+            (&gps, 5, 0b01),
+            (&qzss, 4, 0b11),
+            (&qzss, 5, 0b11),
+        ] {
+            assert_eq!(read(frame, subframe, &[(61, 2)]), data_id);
+            assert_eq!(read(frame, subframe, &[(63, 6)]), 0);
+            assert_eq!(read(frame, subframe, &[(69, 16)]), 0xAAAA);
             for word_start in [91, 121, 151, 181, 211, 241] {
-                assert_eq!(read(&frame, subframe, &[(word_start, 24)]), 0xAA_AAAA);
+                assert_eq!(read(frame, subframe, &[(word_start, 24)]), 0xAA_AAAA);
             }
-            assert_eq!(read(&frame, subframe, &[(271, 22)]), 0x2A_AAAA);
+            assert_eq!(read(frame, subframe, &[(271, 22)]), 0x2A_AAAA);
         }
     }
 
@@ -516,7 +531,7 @@ mod tests {
     fn missing_metadata_is_encoded_for_qzss_and_rejected_for_gps() {
         let qzss = test_ephemeris(QZSS, gpst(2427, 273_600.0));
         let frame = encode(&qzss);
-        assert_eq!(read(&frame, 1, &[(91, 1)]), 0);
+        assert_eq!(read(&frame, 1, &[(91, 1)]), 1);
         assert_eq!(read(&frame, 1, &[(197, 8)]), 0b1000_0000);
         assert_eq!(read(&frame, 2, &[(287, 1)]), 0);
 
