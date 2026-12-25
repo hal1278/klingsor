@@ -12,8 +12,9 @@ use klingsor_nav::{
     BroadcastNavigationData, EarthOrientationSpec, EphemerisEvaluationError,
     EphemerisSelectionError, LightTimeError,
 };
-use klingsor_waveform::WaveformSynthesisError;
+use klingsor_waveform::{CodeSynthesisInputError, WaveformSynthesisError};
 
+use crate::effects::EffectsSpec;
 use crate::output::{OutputSpec, PacketizationSpec};
 use crate::state_provider::SignalBlockStateProviderSpec;
 
@@ -82,6 +83,7 @@ pub struct RuntimeScenario {
     navigation_message: NavigationMessageSpec,
     output: OutputSpec,
     run_block_count: u64,
+    effects: EffectsSpec,
 }
 
 impl RuntimeScenario {
@@ -118,7 +120,21 @@ impl RuntimeScenario {
             navigation_message,
             output,
             run_block_count,
+            effects: EffectsSpec::default(),
         })
+    }
+
+    /// Replaces the effects, which default to none.
+    #[must_use]
+    pub fn with_effects(mut self, effects: EffectsSpec) -> Self {
+        self.effects = effects;
+        self
+    }
+
+    /// Returns the effects applied to the composite block.
+    #[must_use]
+    pub const fn effects(&self) -> EffectsSpec {
+        self.effects
     }
 
     /// Returns the scenario start time.
@@ -356,6 +372,10 @@ pub enum EngineError {
     ExplicitProviderWithBroadcastNavigationMessage,
     /// Broadcast-ephemeris provider does not support a configured signal.
     UnsupportedBroadcastEphemerisSignal { spec: SignalSpec },
+    /// Effect gain must be finite and non-negative.
+    InvalidEffectGain { gain: f32 },
+    /// AWGN sigma must be finite and non-negative.
+    InvalidAwgnSigma { sigma: f32 },
     /// No broadcast ephemeris applies to a configured signal.
     EphemerisSelection { source: EphemerisSelectionError },
     /// Signal propagation from the satellite could not be solved.
@@ -367,6 +387,8 @@ pub enum EngineError {
     BlockEpoch { source: BlockEpochError },
     /// Waveform synthesis failed.
     WaveformSynthesis { source: WaveformSynthesisError },
+    /// Code-specific synthesis input could not be derived.
+    CodeSynthesisInput { source: CodeSynthesisInputError },
 }
 
 impl fmt::Display for EngineError {
@@ -466,6 +488,12 @@ impl fmt::Display for EngineError {
             Self::EphemerisSelection { source } => {
                 write!(f, "broadcast ephemeris selection failed: {source}")
             }
+            Self::InvalidEffectGain { gain } => {
+                write!(f, "effect gain must be finite and non-negative: {gain}")
+            }
+            Self::InvalidAwgnSigma { sigma } => {
+                write!(f, "AWGN sigma must be finite and non-negative: {sigma}")
+            }
             Self::LightTime { spec, source } => write!(
                 f,
                 "{:?} PRN {}: light-time solution failed: {source}",
@@ -473,6 +501,9 @@ impl fmt::Display for EngineError {
             ),
             Self::BlockEpoch { source } => {
                 write!(f, "block epoch construction failed: {source}")
+            }
+            Self::CodeSynthesisInput { source } => {
+                write!(f, "code synthesis input failed: {source}")
             }
             Self::WaveformSynthesis { source } => {
                 write!(f, "waveform synthesis failed: {source}")
@@ -488,6 +519,7 @@ impl std::error::Error for EngineError {
             Self::LightTime { source, .. } => Some(source),
             Self::BlockEpoch { source } => Some(source),
             Self::WaveformSynthesis { source } => Some(source),
+            Self::CodeSynthesisInput { source } => Some(source),
             _ => None,
         }
     }

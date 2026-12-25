@@ -1,6 +1,5 @@
-use klingsor_domain::SignalCode;
-
 use crate::l1ca::L1CA_CODE_CHIPS;
+use klingsor_domain::SignalCode;
 
 /// Nominal parameters of a signal at the satellite.
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -36,6 +36,12 @@ pub fn ura_index_from_meters(sv_accuracy_m: f64) -> Option<u8> {
     Some(15)
 }
 
+/// Rounds `value` to the nearest integer multiple of `lsb`, ties away from zero.
+#[must_use]
+pub fn quantize(value: f64, lsb: f64) -> f64 {
+    (value / lsb).round()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuantizedComparison {
     Identical,
@@ -51,8 +57,8 @@ pub fn compare_quantized(a: f64, b: f64, lsb: f64) -> QuantizedComparison {
     if !a.is_finite() || !b.is_finite() || !lsb.is_finite() || lsb <= 0.0 {
         return QuantizedComparison::DifferentBin;
     }
-    let qa = (a / lsb).round();
-    let qb = (b / lsb).round();
+    let qa = quantize(a, lsb);
+    let qb = quantize(b, lsb);
     if qa.is_finite() && qb.is_finite() && qa == qb {
         QuantizedComparison::SameBin
     } else {
