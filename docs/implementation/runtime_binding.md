@@ -186,8 +186,9 @@ MRTKLIB を使う validation は次である.
 - LNAV content: simulator が生成した subframe を MRTKLIB `decode_frame` で decode し, source RINEX Navigation record と比較する.
 
 fixture を生成する tool と LNAV round-trip validation tool は `tools/` 配下に置く.
-fixture の生成 script は MRTKLIB の commit を固定し, その commit だけを repo 外の cache へ shallow fetch して再利用する. 既存の checkout を指定することもでき, いずれの場合も clean かつ固定 commit であることを検査する.
+これらの script は共通の MRTKLIB commit を固定し, その commit だけを repo 外の cache へ shallow fetch して再利用する. 既存の checkout を指定することもでき, いずれの場合も clean かつ固定 commit であることを検査する.
 fixture には生成に使った MRTKLIB version を記録する.
+LNAV round-trip validation は fixture を残さず, encoder の出力をその場で decode して RINEX record と比較する (`tools/lnav-roundtrip/run.sh`). encoder を変更したときに手動で実行する.
 
 LNAV の独立した最終確認は PocketSDR `pocket_trk` の navigation data decode で行う.
 
