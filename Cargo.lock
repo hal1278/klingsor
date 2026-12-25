@@ -87,6 +87,7 @@ name = "klingsor-waveform"
 version = "0.1.0"
 dependencies = [
  "klingsor-domain",
+ "klingsor-nav",
  "num-complex",
 ]
 

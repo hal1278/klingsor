@@ -45,8 +45,12 @@ pub enum CodeSynthesisInput {
     L1Ca(L1CaSynthesisInput),
 }
 
-pub struct L1CaSynthesisInput {
-    // Constant data sign or starting code epoch in 20 ms bit plus consecutive LNAV bit signs.
+pub enum L1CaSynthesisInput {
+    Constant(f32),
+    LnavBits {
+        initial_code_epoch_in_bit: u8, // 0..20
+        bit_signs: Vec<f32>,
+    },
 }
 ```
 
@@ -63,6 +67,10 @@ engine は code-specific synthesis input の内容を解釈しない.
 
 navigation message の内容, つまり LNAV subframe and word の生成および ephemeris selection の契約は `navigation_data_model.md` が所有する.
 `CodeSynthesisInputProvider` は `SignalBlockState` と各信号の SV transmission timing (`tx_times` の対応要素) から, 該当 block が覆う連続 LNAV ビット符号列 (浮動小数点境界での配列外を防ぐための上限側 1 ビットの安全余裕を含む) を `out` へ in-place で詰める.
+`code_phase_chips` と `tx_times` の対応要素は同一時刻を表さなければならない.
+コードエポック境界の近傍では丸めにより両者が境界の異なる側に落ち得るため, `code_phase_chips` を正とし, これと最も近くなるコードエポックを `tx_times` から選ぶ.
+選んだエポックで残る差が 0.001 chip (約 1 ns) を超える場合は丸めではなく不整合とみなし, explicit error とする.
+余裕の 1 ビットだけが生成できない 30 秒フレーム (有効な放送暦がない場合等) に属するときは, そのビットを補わずに省く. block 内のビットを生成できない場合は explicit error とする.
 信号ごとの現在 30 秒フレームキャッシュと `bit_signs` 領域の再利用により, 定常 block loop でヒープ確保を行わない.
 
 `NavigationMessageSpec::None` の run (`Explicit` またはデータなし幾何テストの `BroadcastEphemeris`) では, data bit を固定した input (`+1.0`) を供給する.
@@ -140,7 +148,8 @@ public generic `SignalBlockState` へ data bit を追加しない.
 L1 C/A synthesis は block 内で data bit transition が起きる場合を扱う.
 1 block が 20 ms の LNAV bit boundary (および 6 s subframe / 30 s frame boundary) をまたぐ場合でも, block 全体に単一 data bit を仮定しない.
 PRN chip index と LNAV data bit index は同一の連続コードチップカウンタ (コードドップラー込み) から導出し, コードエポック境界とビット境界の乖離を防ぐ.
-`CodeSynthesisInputProvider` はブロック上限の境界丸めに対応できるよう 1 ビットの余裕を含めて連続ビット列を供給する.
+`initial_code_epoch_in_bit` が `0..20` の範囲外の場合, または `bit_signs` が block の最終 sample まで覆わない場合は synthesis error とする.
+`CodeSynthesisInputProvider` はブロック上限の境界丸めに対応できるよう 1 ビットの余裕 (生成できる場合) を含めて連続ビット列を供給する.
 
 LNAV data bit source は signal synthesis model 側の code-specific input である.
 RINEX Navigation file の parsing and broadcast ephemeris normalization は signal synthesis model の責務ではない.

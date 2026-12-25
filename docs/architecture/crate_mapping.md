@@ -127,6 +127,7 @@ klingsor-domain
 - signal code dispatch
 - GPS/QZSS assignment handling
 - nominal signal parameter catalog / lookup
+- `CodeSynthesisInput`
 - `CodeSynthesisInputProvider`
 
 `klingsor-waveform` は `RuntimeScenario`, `RuntimeSignalEntry`, `ProviderTopology`, `SignalBlockStateProvider`, CLI config shape, output backend を所有しない.
@@ -177,7 +178,7 @@ current scope では output を独立 crate にしない.
 
 ## Boundary Constraints
 
-`klingsor-waveform` は `SignalSpec` と `SignalBlockState` だけを受け取り, `RuntimeSignalEntry` 全体を受け取らない.
+`klingsor-waveform` は signal ごとに `SignalSpec`, `SignalBlockState`, SV 送信時刻だけを受け取り, `RuntimeSignalEntry` 全体を受け取らない.
 
 `klingsor-engine` は `SignalCode` ごとの synth implementation を直接分岐しない.
 `klingsor-engine` は RINEX などの外部航法ファイル形式に依存せず, 正規化済み `BroadcastNavigationData` を受け取る.
