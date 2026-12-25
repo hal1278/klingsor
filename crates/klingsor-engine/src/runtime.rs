@@ -11,6 +11,7 @@ use klingsor_domain::{
 use klingsor_nav::{BroadcastNavigationData, EarthOrientationSpec};
 use klingsor_waveform::WaveformSynthesisError;
 
+use crate::effects::EffectsSpec;
 use crate::output::{OutputSpec, PacketizationSpec};
 use crate::state_provider::SignalBlockStateProviderSpec;
 
@@ -79,6 +80,7 @@ pub struct RuntimeScenario {
     navigation_message: NavigationMessageSpec,
     output: OutputSpec,
     run_block_count: u64,
+    effects: EffectsSpec,
 }
 
 impl RuntimeScenario {
@@ -115,7 +117,21 @@ impl RuntimeScenario {
             navigation_message,
             output,
             run_block_count,
+            effects: EffectsSpec::default(),
         })
+    }
+
+    /// Replaces the effects, which default to none.
+    #[must_use]
+    pub fn with_effects(mut self, effects: EffectsSpec) -> Self {
+        self.effects = effects;
+        self
+    }
+
+    /// Returns the effects applied to the composite block.
+    #[must_use]
+    pub const fn effects(&self) -> EffectsSpec {
+        self.effects
     }
 
     /// Returns the scenario start time.
@@ -355,6 +371,10 @@ pub enum EngineError {
     UnsupportedBroadcastEphemerisSignal { spec: SignalSpec },
     /// Broadcast-ephemeris provider has no state-generation implementation yet.
     BroadcastEphemerisProviderNotImplemented,
+    /// Effect gain must be finite and non-negative.
+    InvalidEffectGain { gain: f32 },
+    /// AWGN sigma must be finite and non-negative.
+    InvalidAwgnSigma { sigma: f32 },
     /// Block epoch construction failed.
     BlockEpoch { source: BlockEpochError },
     /// Waveform synthesis failed.
@@ -457,6 +477,12 @@ impl fmt::Display for EngineError {
             }
             Self::BroadcastEphemerisProviderNotImplemented => {
                 f.write_str("broadcast-ephemeris provider is not implemented")
+            }
+            Self::InvalidEffectGain { gain } => {
+                write!(f, "effect gain must be finite and non-negative: {gain}")
+            }
+            Self::InvalidAwgnSigma { sigma } => {
+                write!(f, "AWGN sigma must be finite and non-negative: {sigma}")
             }
             Self::BlockEpoch { source } => {
                 write!(f, "block epoch construction failed: {source}")
