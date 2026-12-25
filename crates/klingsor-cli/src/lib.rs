@@ -36,8 +36,7 @@ pub enum Command {
     Run { config: PathBuf },
 }
 
-/// Executes one command, writing results to `out` and navigation warnings to
-/// `diagnostics`.
+/// Executes one command, writing results to `out` and warnings to `diagnostics`.
 pub fn execute(
     cli: &Cli,
     out: &mut impl Write,
@@ -55,6 +54,9 @@ pub fn execute(
         Command::Describe { .. } => describe::describe(&loaded.scenario),
         Command::Run { .. } => {
             let summary = klingsor_engine::run_scenario(&loaded.scenario).map_err(CliError::Run)?;
+            for warning in &summary.warnings {
+                writeln!(diagnostics, "warning: {warning}").map_err(CliError::Report)?;
+            }
             format!(
                 "blocks: {}\nsaturated_components: {}\n",
                 summary.block_count, summary.saturated_component_count

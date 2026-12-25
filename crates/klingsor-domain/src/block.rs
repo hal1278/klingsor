@@ -46,6 +46,21 @@ impl SampleRateHz {
             None => Err(ExactSampleCountError::Overflow),
         }
     }
+
+    /// Returns the duration of `sample_count` samples, rounded to the nearest attosecond.
+    ///
+    /// The rounding applies to the total, so it does not accumulate with the count.
+    #[must_use]
+    pub const fn duration_of_samples(self, sample_count: u64) -> GpstDuration {
+        let sample_rate = self.0.get() as i128;
+        let sample_count = sample_count as i128;
+        let whole_seconds = sample_count / sample_rate;
+        let rem_scaled = (sample_count % sample_rate) * ATTOSECONDS_PER_SECOND;
+
+        GpstDuration::from_attoseconds(
+            whole_seconds * ATTOSECONDS_PER_SECOND + (rem_scaled + sample_rate / 2) / sample_rate,
+        )
+    }
 }
 
 /// Error returned when converting a [`GpstDuration`] to an exact integer sample count.
@@ -281,6 +296,32 @@ mod tests {
         assert_eq!(
             two_ghz.exact_sample_count(-one_s_plus_half_ns),
             Ok(-2_000_000_001)
+        );
+    }
+
+    #[test]
+    fn duration_of_samples_rounds_the_total_to_the_nearest_attosecond() {
+        let fs = SampleRateHz::new(16_368_000).unwrap();
+        let attoseconds = |count| fs.duration_of_samples(count).as_attoseconds();
+        assert_eq!(attoseconds(0), 0);
+        assert_eq!(attoseconds(1), 61_094_819_159);
+        assert_eq!(attoseconds(2), 122_189_638_319);
+        assert_eq!(attoseconds(1_000), 61_094_819_159_335);
+        assert_eq!(attoseconds(16_368_000), ATTOSECONDS_PER_SECOND);
+        assert_eq!(
+            attoseconds(16_368_000 * 604_800 + 16_368),
+            GpstDuration::from_milliseconds(604_800_001).as_attoseconds()
+        );
+
+        let max = SampleRateHz::new(u64::MAX).unwrap();
+        assert_eq!(
+            max.duration_of_samples(u64::MAX),
+            GpstDuration::from_seconds(1)
+        );
+        let one_hz = SampleRateHz::new(1).unwrap();
+        assert_eq!(
+            one_hz.duration_of_samples(u64::MAX).as_attoseconds(),
+            i128::from(u64::MAX) * ATTOSECONDS_PER_SECOND
         );
     }
 

@@ -99,6 +99,7 @@ fn run_writes_every_block_and_the_sidecar() {
         Ok(RunSummary {
             block_count: BLOCK_COUNT,
             saturated_component_count: 0,
+            warnings: Vec::new(),
         })
     );
 

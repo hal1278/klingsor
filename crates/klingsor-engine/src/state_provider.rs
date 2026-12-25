@@ -1,11 +1,15 @@
+mod broadcast;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use klingsor_domain::{BlockEpoch, BlockSpec, GpstTime, SignalBlockState};
-use klingsor_nav::{BroadcastNavigationData, EarthOrientationSpec};
+use klingsor_domain::{BlockEpoch, GpstTime, SignalBlockState};
+use klingsor_nav::BroadcastNavigationData;
 
 use crate::runtime::{EngineError, ReceiverSpec, RuntimeSignalId};
 use crate::topology::ProviderTopology;
+
+pub use broadcast::{BroadcastEphemerisSignalBlockStateProvider, BroadcastEphemerisWarning};
 
 /// Declarative provider specification.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,10 +70,16 @@ impl BroadcastEphemerisProviderSpec {
 
 /// Live object that supplies signal block states.
 pub trait SignalBlockStateProvider {
+    /// Fills the state and SV transmission time of every signal at `epoch`, in
+    /// provider topology order.
+    ///
+    /// The transmission time is `None` when the provider has no physical one.
+    /// Fails if either slice does not have one element per signal.
     fn fill_block_states(
         &mut self,
         epoch: BlockEpoch,
-        out: &mut [SignalBlockState],
+        states: &mut [SignalBlockState],
+        tx_times: &mut [Option<GpstTime>],
     ) -> Result<(), EngineError>;
 }
 
@@ -84,13 +94,40 @@ impl SignalBlockStateProvider for RuntimeSignalBlockStateProvider {
     fn fill_block_states(
         &mut self,
         epoch: BlockEpoch,
-        out: &mut [SignalBlockState],
+        states: &mut [SignalBlockState],
+        tx_times: &mut [Option<GpstTime>],
     ) -> Result<(), EngineError> {
         match self {
-            Self::Explicit(provider) => provider.fill_block_states(epoch, out),
-            Self::BroadcastEphemeris(provider) => provider.fill_block_states(epoch, out),
+            Self::Explicit(provider) => provider.fill_block_states(epoch, states, tx_times),
+            Self::BroadcastEphemeris(provider) => {
+                provider.fill_block_states(epoch, states, tx_times)
+            }
         }
     }
+}
+
+impl RuntimeSignalBlockStateProvider {
+    /// Returns the conditions found at construction that do not stop the run.
+    #[must_use]
+    pub fn warnings(&self) -> &[BroadcastEphemerisWarning] {
+        match self {
+            Self::Explicit(_) => &[],
+            Self::BroadcastEphemeris(provider) => provider.warnings(),
+        }
+    }
+}
+
+fn validate_output_lengths(
+    expected: usize,
+    states: &[SignalBlockState],
+    tx_times: &[Option<GpstTime>],
+) -> Result<(), EngineError> {
+    for actual in [states.len(), tx_times.len()] {
+        if actual != expected {
+            return Err(EngineError::ProviderOutputBufferLengthMismatch { expected, actual });
+        }
+    }
+    Ok(())
 }
 
 /// Explicit signal block state provider.
@@ -152,48 +189,14 @@ impl SignalBlockStateProvider for ExplicitSignalBlockStateProvider {
     fn fill_block_states(
         &mut self,
         _epoch: BlockEpoch,
-        out: &mut [SignalBlockState],
+        states: &mut [SignalBlockState],
+        tx_times: &mut [Option<GpstTime>],
     ) -> Result<(), EngineError> {
-        let expected = self.states_by_dense_order.len();
-        let actual = out.len();
-        if actual != expected {
-            return Err(EngineError::ProviderOutputBufferLengthMismatch { expected, actual });
-        }
+        validate_output_lengths(self.states_by_dense_order.len(), states, tx_times)?;
 
-        out.copy_from_slice(&self.states_by_dense_order);
+        states.copy_from_slice(&self.states_by_dense_order);
+        tx_times.fill(None);
         Ok(())
-    }
-}
-
-/// Broadcast-ephemeris signal block state provider.
-///
-/// State generation is not implemented yet. Construction always returns
-/// [`EngineError::BroadcastEphemerisProviderNotImplemented`].
-#[derive(Debug, Clone)]
-pub struct BroadcastEphemerisSignalBlockStateProvider {
-    _not_constructible: (),
-}
-
-impl BroadcastEphemerisSignalBlockStateProvider {
-    /// Constructs a broadcast-ephemeris provider.
-    pub fn new(
-        _topology: &ProviderTopology,
-        _spec: &BroadcastEphemerisProviderSpec,
-        _start_time: GpstTime,
-        _block_spec: BlockSpec,
-        _earth_orientation: EarthOrientationSpec,
-    ) -> Result<Self, EngineError> {
-        Err(EngineError::BroadcastEphemerisProviderNotImplemented)
-    }
-}
-
-impl SignalBlockStateProvider for BroadcastEphemerisSignalBlockStateProvider {
-    fn fill_block_states(
-        &mut self,
-        _epoch: BlockEpoch,
-        _out: &mut [SignalBlockState],
-    ) -> Result<(), EngineError> {
-        Err(EngineError::BroadcastEphemerisProviderNotImplemented)
     }
 }
 
@@ -203,7 +206,7 @@ mod tests {
     use crate::runtime::{ReceiverSpec, RuntimeSignalEntry};
     use crate::topology::ProviderTopology;
     use klingsor_domain::{
-        BlockSpec, Constellation, GpstTime, SampleRateHz, SatelliteId, SignalCode, SignalSpec,
+        BlockSpec, Constellation, SampleRateHz, SatelliteId, SignalCode, SignalSpec,
     };
 
     fn signal(number: u16) -> SignalSpec {
@@ -225,10 +228,6 @@ mod tests {
     fn epoch() -> BlockEpoch {
         let block_spec = BlockSpec::new(SampleRateHz::new(4_092_000).unwrap(), 16).unwrap();
         BlockEpoch::for_block(block_spec, 0).unwrap()
-    }
-
-    fn start_time() -> GpstTime {
-        GpstTime::from_nanoseconds_since_epoch(123_456_789)
     }
 
     fn topology() -> ProviderTopology {
@@ -258,27 +257,6 @@ mod tests {
     }
 
     #[test]
-    fn broadcast_ephemeris_provider_skeleton_reaches_not_implemented_boundary() {
-        let topology = topology();
-        let receiver = ReceiverSpec::from_ecef_meters(1.0, 2.0, 3.0).unwrap();
-        let navigation_data = Arc::new(BroadcastNavigationData::empty());
-        let spec = BroadcastEphemerisProviderSpec::new(receiver, navigation_data);
-
-        let result = BroadcastEphemerisSignalBlockStateProvider::new(
-            &topology,
-            &spec,
-            start_time(),
-            BlockSpec::new(SampleRateHz::new(4_092_000).unwrap(), 16).unwrap(),
-            EarthOrientationSpec::RotationOnly,
-        );
-
-        assert!(matches!(
-            result,
-            Err(EngineError::BroadcastEphemerisProviderNotImplemented)
-        ));
-    }
-
-    #[test]
     fn explicit_signal_block_state_provider_fills_states_in_dense_order() {
         let topology = topology();
         let spec = ExplicitProviderSpec::new(vec![
@@ -287,10 +265,14 @@ mod tests {
         ]);
         let mut provider = ExplicitSignalBlockStateProvider::new(&topology, &spec).unwrap();
         let mut out = vec![state(0.0); topology.len()];
+        let mut tx_times = vec![Some(GpstTime::from_seconds_since_epoch(0)); topology.len()];
 
-        provider.fill_block_states(epoch(), &mut out).unwrap();
+        provider
+            .fill_block_states(epoch(), &mut out, &mut tx_times)
+            .unwrap();
 
         assert_eq!(out, vec![state(0.42), state(0.7)]);
+        assert_eq!(tx_times, vec![None, None]);
     }
 
     #[test]
@@ -354,15 +336,18 @@ mod tests {
             ExplicitInitialStateEntry::new(RuntimeSignalId::new(7), state(0.7)),
         ]);
         let mut provider = ExplicitSignalBlockStateProvider::new(&topology, &spec).unwrap();
-        let mut out = vec![state(0.0); 1];
 
-        assert_eq!(
-            provider.fill_block_states(epoch(), &mut out),
-            Err(EngineError::ProviderOutputBufferLengthMismatch {
-                expected: 2,
-                actual: 1,
-            })
-        );
+        for (state_count, tx_time_count) in [(1, 2), (2, 1)] {
+            let mut out = vec![state(0.0); state_count];
+            let mut tx_times = vec![None; tx_time_count];
+            assert_eq!(
+                provider.fill_block_states(epoch(), &mut out, &mut tx_times),
+                Err(EngineError::ProviderOutputBufferLengthMismatch {
+                    expected: 2,
+                    actual: 1,
+                })
+            );
+        }
     }
 
     #[test]
@@ -375,7 +360,9 @@ mod tests {
         let mut provider = ExplicitSignalBlockStateProvider::new(&topology, &spec).unwrap();
         let mut out = vec![state(0.0); 2];
 
-        provider.fill_block_states(epoch(), &mut out).unwrap();
+        provider
+            .fill_block_states(epoch(), &mut out, &mut [None; 2])
+            .unwrap();
 
         assert_eq!(topology.signals[0].id, RuntimeSignalId::new(42));
         assert_eq!(topology.signals[1].id, RuntimeSignalId::new(7));

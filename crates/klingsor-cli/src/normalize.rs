@@ -9,10 +9,10 @@ use klingsor_domain::{
     SignalCode, SignalSpec,
 };
 use klingsor_engine::{
-    tag_path, BroadcastEphemerisProviderSpec, EngineError, ExplicitInitialStateEntry,
-    ExplicitProviderSpec, NavigationMessageSpec, OutputCodecSpec, OutputSpec, PacketizationSpec,
-    ReceiverSpec, RuntimeScenario, RuntimeSignalEntry, RuntimeSignalId,
-    SignalBlockStateProviderSpec, TransportSpec,
+    tag_path, AwgnSpec, BroadcastEphemerisProviderSpec, EffectsSpec, EngineError,
+    ExplicitInitialStateEntry, ExplicitProviderSpec, NavigationMessageSpec, OutputCodecSpec,
+    OutputSpec, PacketizationSpec, ReceiverSpec, RuntimeScenario, RuntimeSignalEntry,
+    RuntimeSignalId, SignalBlockStateProviderSpec, TransportSpec,
 };
 use klingsor_nav::{BroadcastNavigationData, EarthOrientationSpec};
 use klingsor_rinex::nav::RinexNavWarning;
@@ -114,7 +114,7 @@ fn normalize(config: &FileConfig, base_dir: &Path) -> Result<LoadedScenario, Cli
         EarthOrientationConfig::RotationOnly => EarthOrientationSpec::RotationOnly,
     };
     let receiver = receiver(&config.receiver)?;
-    check_effects(config.effects.as_ref())?;
+    let effects = effects(config.effects.as_ref())?;
 
     let signals = signals(&config.signals)?;
     check_intermediate_frequencies(&signals, block_spec, rf_channel)?;
@@ -172,7 +172,8 @@ fn normalize(config: &FileConfig, base_dir: &Path) -> Result<LoadedScenario, Cli
             _ => "duration",
         };
         CliError::field(field, error)
-    })?;
+    })?
+    .with_effects(effects);
 
     Ok(LoadedScenario { scenario, warnings })
 }
@@ -210,23 +211,35 @@ fn receiver(config: &ReceiverConfig) -> Result<ReceiverSpec, CliError> {
         .map_err(|error| CliError::field("receiver.position_m", error))
 }
 
-fn check_effects(config: Option<&EffectsConfig>) -> Result<(), CliError> {
-    let Some(sigma) = config.and_then(|effects| effects.awgn_sigma) else {
-        return Ok(());
+fn effects(config: Option<&EffectsConfig>) -> Result<EffectsSpec, CliError> {
+    const GAIN: f32 = 1.0;
+    let Some(config) = config else {
+        return Ok(EffectsSpec::default());
     };
-    if !sigma.is_finite() || sigma < 0.0 {
-        return Err(CliError::field(
-            "effects.awgn_sigma",
-            format!("must be finite and non-negative, got {sigma}"),
-        ));
-    }
-    if sigma > 0.0 {
-        return Err(CliError::field(
-            "effects.awgn_sigma",
-            "AWGN is not implemented; only 0 is supported",
-        ));
-    }
-    Ok(())
+    let awgn = match (config.awgn_sigma, config.awgn_seed) {
+        (None, _) => None,
+        (Some(sigma), Some(seed)) => Some(AwgnSpec {
+            sigma: sigma as f32,
+            seed,
+        }),
+        (Some(0.0), None) => None,
+        (Some(sigma), None) => {
+            // Report an invalid sigma before the missing seed.
+            EffectsSpec::new(
+                GAIN,
+                Some(AwgnSpec {
+                    sigma: sigma as f32,
+                    seed: 0,
+                }),
+            )
+            .map_err(|error| CliError::field("effects.awgn_sigma", error))?;
+            return Err(CliError::field(
+                "effects.awgn_seed",
+                "required when AWGN is enabled",
+            ));
+        }
+    };
+    EffectsSpec::new(GAIN, awgn).map_err(|error| CliError::field("effects.awgn_sigma", error))
 }
 
 fn signal_spec(
@@ -285,8 +298,7 @@ fn check_intermediate_frequencies(
 ) -> Result<(), CliError> {
     let nyquist_hz = block_spec.sample_rate_hz().get() as f64 / 2.0;
     for (index, signal) in signals.iter().enumerate() {
-        let if_hz = intermediate_frequency_hz(&signal.spec, rf_channel)
-            .map_err(|error| CliError::field(format!("signals[{index}].code"), error))?;
+        let if_hz = intermediate_frequency_hz(&signal.spec, rf_channel);
         if if_hz.abs() >= nyquist_hz {
             return Err(CliError::field(
                 "rf_channel.lo_frequency_hz",
@@ -299,11 +311,9 @@ fn check_intermediate_frequencies(
     Ok(())
 }
 
-pub(crate) fn intermediate_frequency_hz(
-    spec: &SignalSpec,
-    rf_channel: RfChannelSpec,
-) -> Result<f64, klingsor_waveform::WaveformSynthesisError> {
-    Ok(klingsor_waveform::nominal_carrier_hz(spec)? - rf_channel.lo_frequency_hz())
+pub(crate) fn intermediate_frequency_hz(spec: &SignalSpec, rf_channel: RfChannelSpec) -> f64 {
+    klingsor_waveform::lookup_nominal_parameters(spec.code).carrier_hz
+        - rf_channel.lo_frequency_hz()
 }
 
 /// Matches initial states to signals by identity, in signal order.

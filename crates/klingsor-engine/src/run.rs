@@ -1,12 +1,17 @@
-use klingsor_domain::{BlockEpoch, BlockSpec, RfChannelSpec, SignalBlockState};
-use klingsor_waveform::WaveformSynthesizer;
+use std::sync::Arc;
+
+use klingsor_domain::{BlockEpoch, BlockSpec, GpstTime, RfChannelSpec, SignalBlockState};
+use klingsor_nav::BroadcastNavigationData;
+use klingsor_waveform::{CodeSynthesisInput, CodeSynthesisInputProvider, WaveformSynthesizer};
 use num_complex::Complex32;
 
+use crate::effects::{Effects, EffectsSpec};
 use crate::output::OutputRunnerState;
 use crate::runtime::{EngineError, NavigationMessageSpec, RuntimeScenario};
 use crate::state_provider::{
-    BroadcastEphemerisSignalBlockStateProvider, ExplicitSignalBlockStateProvider,
-    RuntimeSignalBlockStateProvider, SignalBlockStateProvider, SignalBlockStateProviderSpec,
+    BroadcastEphemerisSignalBlockStateProvider, BroadcastEphemerisWarning,
+    ExplicitSignalBlockStateProvider, RuntimeSignalBlockStateProvider, SignalBlockStateProvider,
+    SignalBlockStateProviderSpec,
 };
 use crate::topology::ProviderTopology;
 
@@ -19,9 +24,13 @@ where
     block_spec: BlockSpec,
     topology: ProviderTopology,
     provider: P,
+    code_input_provider: CodeSynthesisInputProvider,
     waveform_synthesizer: WaveformSynthesizer,
     provider_states: Vec<SignalBlockState>,
+    tx_times: Vec<Option<GpstTime>>,
+    code_inputs: Vec<CodeSynthesisInput>,
     signal_iq: Vec<Complex32>,
+    effects: Effects,
 }
 
 impl<P> BlockLoopState<P>
@@ -29,20 +38,31 @@ where
     P: SignalBlockStateProvider,
 {
     /// Creates reusable block loop state.
+    ///
+    /// Without `navigation_message`, signals carry a constant data sign of `+1`.
     pub fn new(
         block_spec: BlockSpec,
         rf_channel: RfChannelSpec,
         topology: ProviderTopology,
         provider: P,
-    ) -> Self {
-        Self {
+        navigation_message: Option<Arc<BroadcastNavigationData>>,
+    ) -> Result<Self, EngineError> {
+        let specs: Vec<_> = topology.signals.iter().map(|signal| signal.spec).collect();
+        let code_input_provider =
+            CodeSynthesisInputProvider::new(&specs, navigation_message, block_spec)
+                .map_err(|source| EngineError::CodeSynthesisInput { source })?;
+        Ok(Self {
             block_spec,
             provider_states: vec![SignalBlockState::default(); topology.len()],
+            tx_times: vec![None; topology.len()],
+            code_inputs: vec![CodeSynthesisInput::default(); topology.len()],
+            code_input_provider,
             signal_iq: vec![Complex32::new(0.0, 0.0); block_spec.block_samples()],
             waveform_synthesizer: WaveformSynthesizer::new(block_spec, rf_channel),
             topology,
             provider,
-        }
+            effects: Effects::new(EffectsSpec::default()),
+        })
     }
 
     /// Synthesizes one composite IQ block into `out`.
@@ -61,19 +81,35 @@ where
             .map_err(|source| EngineError::BlockEpoch { source })?;
 
         self.provider
-            .fill_block_states(epoch, &mut self.provider_states)?;
+            .fill_block_states(epoch, &mut self.provider_states, &mut self.tx_times)?;
+        self.code_input_provider
+            .fill_block_inputs(
+                epoch,
+                &self.provider_states,
+                &self.tx_times,
+                &mut self.code_inputs,
+            )
+            .map_err(|source| EngineError::CodeSynthesisInput { source })?;
 
         out.fill(Complex32::new(0.0, 0.0));
 
-        for (signal, state) in self.topology.signals.iter().zip(&self.provider_states) {
+        for ((signal, state), code_input) in self
+            .topology
+            .signals
+            .iter()
+            .zip(&self.provider_states)
+            .zip(&self.code_inputs)
+        {
             self.waveform_synthesizer
-                .synthesize_block(&signal.spec, state, &mut self.signal_iq)
+                .synthesize_block(&signal.spec, state, code_input, &mut self.signal_iq)
                 .map_err(|source| EngineError::WaveformSynthesis { source })?;
 
             for (composite_sample, signal_sample) in out.iter_mut().zip(&self.signal_iq) {
                 *composite_sample += *signal_sample;
             }
         }
+
+        self.effects.apply(epoch.first_sample_index(), out);
 
         Ok(())
     }
@@ -83,12 +119,13 @@ impl BlockLoopState<RuntimeSignalBlockStateProvider> {
     /// Builds live provider-dispatch block loop state from a runtime scenario.
     pub fn from_runtime_scenario(scenario: &RuntimeScenario) -> Result<Self, EngineError> {
         let topology = ProviderTopology::from_runtime_scenario(scenario);
+        let navigation_message = match scenario.navigation_message() {
+            NavigationMessageSpec::None => None,
+            NavigationMessageSpec::Broadcast(data) => Some(Arc::clone(data)),
+        };
         let provider = match scenario.state_provider() {
             SignalBlockStateProviderSpec::Explicit(explicit_spec) => {
-                if matches!(
-                    scenario.navigation_message(),
-                    NavigationMessageSpec::Broadcast(_)
-                ) {
+                if navigation_message.is_some() {
                     return Err(EngineError::ExplicitProviderWithBroadcastNavigationMessage);
                 }
                 RuntimeSignalBlockStateProvider::Explicit(ExplicitSignalBlockStateProvider::new(
@@ -103,28 +140,36 @@ impl BlockLoopState<RuntimeSignalBlockStateProvider> {
                         broadcast_spec,
                         scenario.start_time(),
                         scenario.block_spec(),
+                        scenario.rf_channel(),
                         scenario.earth_orientation(),
+                        scenario.run_block_count(),
                     )?,
                 )
             }
         };
 
-        Ok(Self::new(
+        let mut block_loop = Self::new(
             scenario.block_spec(),
             scenario.rf_channel(),
             topology,
             provider,
-        ))
+            navigation_message,
+        )?;
+        block_loop.effects = Effects::new(scenario.effects());
+
+        Ok(block_loop)
     }
 }
 
 /// Result of a completed output-backed run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunSummary {
     /// Number of blocks written to the output.
     pub block_count: u64,
     /// Number of I/Q components that exceeded the codec full scale.
     pub saturated_component_count: u64,
+    /// Conditions reported by the state provider that did not stop the run.
+    pub warnings: Vec<BroadcastEphemerisWarning>,
 }
 
 /// Runs every block of a scenario and writes it to the configured output.
@@ -141,12 +186,15 @@ pub fn run_scenario(scenario: &RuntimeScenario) -> Result<RunSummary, EngineErro
     Ok(RunSummary {
         block_count: summary.block_count,
         saturated_component_count: summary.saturated_component_count,
+        warnings: block_loop.provider.warnings().to_vec(),
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use klingsor_nav::{BroadcastNavigationData, EarthOrientationSpec};
+    use klingsor_nav::{
+        BroadcastNavigationData, EarthOrientationSpec, EphemerisSelectionError, LnavEphemeris,
+    };
     use std::cell::RefCell;
     use std::rc::Rc;
     use std::sync::Arc;
@@ -160,6 +208,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::runtime::test_ephemeris;
     use crate::{
         BroadcastEphemerisProviderSpec, ExplicitInitialStateEntry, ExplicitProviderSpec,
         ExplicitSignalBlockStateProvider, NavigationMessageSpec, OutputCodecSpec, OutputSpec,
@@ -280,7 +329,8 @@ mod tests {
     ) -> Vec<Complex32> {
         let topology = topology(entries);
         let provider = explicit_provider(&topology, states);
-        let mut block_loop = BlockLoopState::new(block_spec(), rf_channel(), topology, provider);
+        let mut block_loop =
+            BlockLoopState::new(block_spec(), rf_channel(), topology, provider, None).unwrap();
         let mut out = vec![Complex32::new(0.0, 0.0); block_spec().block_samples()];
 
         block_loop.synthesize_composite_block(0, &mut out).unwrap();
@@ -336,7 +386,8 @@ mod tests {
     fn composite_output_buffer_length_mismatch_is_rejected() {
         let topology = topology(&[(1, gps_signal(1))]);
         let provider = explicit_provider(&topology, &[(1, state(1.0))]);
-        let mut block_loop = BlockLoopState::new(block_spec(), rf_channel(), topology, provider);
+        let mut block_loop =
+            BlockLoopState::new(block_spec(), rf_channel(), topology, provider, None).unwrap();
         let mut out = vec![Complex32::new(0.0, 0.0); block_spec().block_samples() - 1];
 
         assert_eq!(
@@ -355,7 +406,8 @@ mod tests {
         fn fill_block_states(
             &mut self,
             _epoch: BlockEpoch,
-            _out: &mut [SignalBlockState],
+            _states: &mut [SignalBlockState],
+            _tx_times: &mut [Option<GpstTime>],
         ) -> Result<(), EngineError> {
             Err(EngineError::ProviderOutputBufferLengthMismatch {
                 expected: 1,
@@ -368,7 +420,8 @@ mod tests {
     fn provider_error_is_propagated() {
         let topology = topology(&[(1, gps_signal(1))]);
         let mut block_loop =
-            BlockLoopState::new(block_spec(), rf_channel(), topology, FailingProvider);
+            BlockLoopState::new(block_spec(), rf_channel(), topology, FailingProvider, None)
+                .unwrap();
         let mut out = vec![Complex32::new(0.0, 0.0); block_spec().block_samples()];
 
         assert_eq!(
@@ -384,7 +437,8 @@ mod tests {
     fn waveform_synthesis_error_is_propagated() {
         let topology = topology(&[(1, gps_signal(99))]);
         let provider = explicit_provider(&topology, &[(1, state(1.0))]);
-        let mut block_loop = BlockLoopState::new(block_spec(), rf_channel(), topology, provider);
+        let mut block_loop =
+            BlockLoopState::new(block_spec(), rf_channel(), topology, provider, None).unwrap();
         let mut out = vec![Complex32::new(0.0, 0.0); block_spec().block_samples()];
 
         assert_eq!(
@@ -403,7 +457,8 @@ mod tests {
     fn reused_block_loop_state_is_deterministic_for_same_input() {
         let topology = topology(&[(1, gps_signal(1))]);
         let provider = explicit_provider(&topology, &[(1, state(1.0))]);
-        let mut block_loop = BlockLoopState::new(block_spec(), rf_channel(), topology, provider);
+        let mut block_loop =
+            BlockLoopState::new(block_spec(), rf_channel(), topology, provider, None).unwrap();
         let mut first = vec![Complex32::new(0.0, 0.0); block_spec().block_samples()];
         let mut second = vec![Complex32::new(0.0, 0.0); block_spec().block_samples()];
 
@@ -427,10 +482,12 @@ mod tests {
         fn fill_block_states(
             &mut self,
             epoch: BlockEpoch,
-            out: &mut [SignalBlockState],
+            states: &mut [SignalBlockState],
+            tx_times: &mut [Option<GpstTime>],
         ) -> Result<(), EngineError> {
             *self.seen_block_index.borrow_mut() = Some(epoch.block_index());
-            out.fill(self.state);
+            states.fill(self.state);
+            tx_times.fill(None);
             Ok(())
         }
     }
@@ -443,7 +500,8 @@ mod tests {
             seen_block_index: Rc::clone(&seen_block_index),
             state: state(1.0),
         };
-        let mut block_loop = BlockLoopState::new(block_spec(), rf_channel(), topology, provider);
+        let mut block_loop =
+            BlockLoopState::new(block_spec(), rf_channel(), topology, provider, None).unwrap();
         let mut out = vec![Complex32::new(0.0, 0.0); block_spec().block_samples()];
 
         block_loop.synthesize_composite_block(9, &mut out).unwrap();
@@ -601,32 +659,65 @@ mod tests {
         assert!(BlockLoopState::from_runtime_scenario(&with_none).is_ok());
     }
 
-    #[test]
-    fn scenario_assembly_rejects_broadcast_ephemeris_until_live_provider_is_implemented() {
-        let receiver = ReceiverSpec::from_ecef_meters(1.0, 2.0, 3.0).unwrap();
-        let navigation_data = Arc::new(BroadcastNavigationData::empty());
-        let scenario = RuntimeScenario::new(
-            start_time(),
+    /// Scenario of GPS PRN 4 starting at the `toe` of its only record.
+    fn broadcast_scenario(navigation_data: BroadcastNavigationData, path: &str) -> RuntimeScenario {
+        // Under the satellite at the start time.
+        let receiver = ReceiverSpec::from_ecef_meters(0.0, -6_250_000.0, 1_290_000.0).unwrap();
+        RuntimeScenario::new(
+            test_ephemeris().toe,
             valid_scenario_duration(),
             block_spec(),
             rf_channel(),
             EarthOrientationSpec::RotationOnly,
             vec![RuntimeSignalEntry::new(
                 RuntimeSignalId::new(1),
-                gps_signal(1),
+                gps_signal(4),
             )],
             SignalBlockStateProviderSpec::BroadcastEphemeris(BroadcastEphemerisProviderSpec::new(
                 receiver,
-                Arc::clone(&navigation_data),
+                Arc::new(navigation_data),
             )),
-            NavigationMessageSpec::Broadcast(navigation_data),
-            output_with_file_path("out.iq"),
+            NavigationMessageSpec::None,
+            output_with_file_path(path),
         )
-        .unwrap();
+        .unwrap()
+    }
 
+    #[test]
+    fn scenario_assembly_rejects_missing_broadcast_ephemeris() {
+        let scenario = broadcast_scenario(BroadcastNavigationData::empty(), "out.iq");
+
+        assert_eq!(
+            BlockLoopState::from_runtime_scenario(&scenario).unwrap_err(),
+            EngineError::EphemerisSelection {
+                source: EphemerisSelectionError::NoRecord {
+                    sat: gps_signal(4).satellite,
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn broadcast_ephemeris_run_reports_provider_warnings() {
+        let unhealthy = LnavEphemeris {
+            svh: 1,
+            ..test_ephemeris()
+        };
+        let (navigation_data, _) = BroadcastNavigationData::from_lnav([unhealthy]).unwrap();
+        let path =
+            std::env::temp_dir().join(format!("klingsor-engine-warnings-{}", std::process::id()));
+        let scenario = broadcast_scenario(navigation_data, path.to_str().unwrap());
+
+        let summary = run_scenario(&scenario).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_file(path.with_extension("tag")).unwrap();
+
+        assert!(bytes.iter().any(|byte| *byte != 0));
+        assert_eq!(summary.saturated_component_count, 0);
         assert!(matches!(
-            BlockLoopState::from_runtime_scenario(&scenario),
-            Err(EngineError::BroadcastEphemerisProviderNotImplemented)
+            summary.warnings[..],
+            [BroadcastEphemerisWarning::UnhealthySatellite { sv_health: 1, .. }]
         ));
     }
 

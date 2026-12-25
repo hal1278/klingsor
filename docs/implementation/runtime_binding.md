@@ -54,9 +54,9 @@ semantic identity として外へ出さない.
 
 1. `ProviderTopology` を受け取る.
 2. `BroadcastEphemerisProviderSpec` (正規化済み `Arc<BroadcastNavigationData>` を含む) を受け取る.
-3. scenario start time and `BlockSpec` を受け取る.
-4. provider topology の signal に対して supported navigation data が存在することを検査する.
-5. run start に必要な ephemeris selection state を構築する.
+3. scenario start time, `BlockSpec`, `RfChannelSpec`, `EarthOrientationSpec`, and run の block 数を受け取る.
+4. provider topology の各 signal について, run の先頭から最終 block までの全 LNAV フレームに有効な放送暦があることを検査する.
+5. 同じ走査で, 実行を止めない条件を signal ごとに警告として集める.
 
 unsupported constellation, unsupported signal code, no eligible broadcast navigation record (対象衛星のレコード不在または全レコードが有効区間外), and non-finite navigation value は explicit validation error とする.
 `sv_health != 0` の扱いは `../architecture/models/navigation_data_model.md` に従い, current scope では警告を出してそのまま軌道・時計評価および LNAV 符号化を行う.
@@ -120,8 +120,17 @@ engine は config model を block loop に持ち込まない.
 
 effects は waveform synthesis 後, output codec 前に適用する.
 
+各 sample は `gain * composite + noise` とする. `gain` は線形の振幅倍率であり, noise には掛けない.
+AWGN の sigma は I と Q の各 component の標準偏差であり, internal IQ の full scale `1.0` を単位とする.
+effects の既定は適用なしであり, その場合の sample は bit 単位で変わらない.
+
 AWGN は absolute sample index と seed から deterministic に決まる contract を守る.
 block boundary と packet boundary が変わっても, 同じ absolute sample index の noise value は同一である.
+absolute sample index は run の先頭 sample を 0 とし, scenario の開始時刻には依存しない.
+
+noise は seed を little-endian で先頭に置き残りを 0 とした key の ChaCha8 keystream から, sample `n` が 32-bit word `2n` と `2n + 1` を使い, Box-Muller 変換で作る.
+sample あたりの消費数が固定なので, 任意の sample へ直接 seek できる.
+変換は実行環境の math library を使うため, 異なる platform 間の bit 一致は保証しない.
 
 ## Output Binding
 
@@ -177,8 +186,9 @@ MRTKLIB を使う validation は次である.
 - LNAV content: simulator が生成した subframe を MRTKLIB `decode_frame` で decode し, source RINEX Navigation record と比較する.
 
 fixture を生成する tool と LNAV round-trip validation tool は `tools/` 配下に置く.
-fixture の生成 script は MRTKLIB の commit を固定し, その commit だけを repo 外の cache へ shallow fetch して再利用する. 既存の checkout を指定することもでき, いずれの場合も clean かつ固定 commit であることを検査する.
+これらの script は共通の MRTKLIB commit を固定し, その commit だけを repo 外の cache へ shallow fetch して再利用する. 既存の checkout を指定することもでき, いずれの場合も clean かつ固定 commit であることを検査する.
 fixture には生成に使った MRTKLIB version を記録する.
+LNAV round-trip validation は fixture を残さず, encoder の出力をその場で decode して RINEX record と比較する (`tools/lnav-roundtrip/run.sh`). encoder を変更したときに手動で実行する.
 
 LNAV の独立した最終確認は PocketSDR `pocket_trk` の navigation data decode で行う.
 

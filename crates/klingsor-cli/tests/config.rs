@@ -364,7 +364,7 @@ mod broadcast_config {
         satellite_without_record: "satellite = 4" => "satellite = 32", "no LNAV record for Gps PRN 32";
         negative_awgn_sigma: "awgn_sigma = 0.0" => "awgn_sigma = -1.0", "effects.awgn_sigma";
         non_finite_awgn_sigma: "awgn_sigma = 0.0" => "awgn_sigma = nan", "effects.awgn_sigma";
-        enabled_awgn: "awgn_sigma = 0.0" => "awgn_sigma = 0.1", "AWGN is not implemented";
+        awgn_without_seed: "awgn_sigma = 0.0\nawgn_seed = 12345" => "awgn_sigma = 0.1", "effects.awgn_seed";
         unknown_effects_field: "awgn_seed = 12345" => "seed = 12345", "seed";
     }
 
@@ -528,7 +528,6 @@ fn run_writes_the_output_of_an_explicit_scenario() {
 }
 
 #[test]
-#[ignore = "the broadcast-ephemeris provider of klingsor-engine is not implemented yet"]
 fn run_writes_the_output_of_a_broadcast_scenario() {
     let dir = TestDir::new(&edited(BROADCAST, "90s", "0.005s"));
     let output = klingsor("run", &dir.config());

@@ -233,6 +233,7 @@ TCP transport は bind address configuration を要求する.
 
 `effects.awgn_sigma` は optional である.
 指定する場合は finite かつ non-negative でなければならない.
+値は I と Q の各 component の標準偏差を full scale 単位で表し, `0` は noise を加えない.
 
 `effects.awgn_seed` は optional である.
 AWGN が enabled で seed が省略された場合, implementation は deterministic run parameter を選択して報告するか, validation error を返さなければならない.

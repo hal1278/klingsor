@@ -8,10 +8,14 @@ use klingsor_domain::{
     BlockEpochError, BlockSpec, ExactSampleCountError, GpstDuration, GpstTime, RfChannelSpec,
     SignalSpec,
 };
-use klingsor_nav::{BroadcastNavigationData, EarthOrientationSpec};
-use klingsor_waveform::WaveformSynthesisError;
+use klingsor_nav::{
+    BroadcastNavigationData, EarthOrientationSpec, EphemerisEvaluationError,
+    EphemerisSelectionError, LightTimeError,
+};
+use klingsor_waveform::{CodeSynthesisInputError, WaveformSynthesisError};
 use num_complex::Complex32;
 
+use crate::effects::EffectsSpec;
 use crate::output::{OutputCodecSpec, OutputSpec, PacketizationSpec};
 use crate::state_provider::SignalBlockStateProviderSpec;
 
@@ -80,6 +84,7 @@ pub struct RuntimeScenario {
     navigation_message: NavigationMessageSpec,
     output: OutputSpec,
     run_block_count: u64,
+    effects: EffectsSpec,
 }
 
 impl RuntimeScenario {
@@ -117,7 +122,21 @@ impl RuntimeScenario {
             navigation_message,
             output,
             run_block_count,
+            effects: EffectsSpec::default(),
         })
+    }
+
+    /// Replaces the effects, which default to none.
+    #[must_use]
+    pub fn with_effects(mut self, effects: EffectsSpec) -> Self {
+        self.effects = effects;
+        self
+    }
+
+    /// Returns the effects applied to the composite block.
+    #[must_use]
+    pub const fn effects(&self) -> EffectsSpec {
+        self.effects
     }
 
     /// Returns the scenario start time.
@@ -380,12 +399,23 @@ pub enum EngineError {
     ExplicitProviderWithBroadcastNavigationMessage,
     /// Broadcast-ephemeris provider does not support a configured signal.
     UnsupportedBroadcastEphemerisSignal { spec: SignalSpec },
-    /// Broadcast-ephemeris provider has no state-generation implementation yet.
-    BroadcastEphemerisProviderNotImplemented,
+    /// Effect gain must be finite and non-negative.
+    InvalidEffectGain { gain: f32 },
+    /// AWGN sigma must be finite and non-negative.
+    InvalidAwgnSigma { sigma: f32 },
+    /// No broadcast ephemeris applies to a configured signal.
+    EphemerisSelection { source: EphemerisSelectionError },
+    /// Signal propagation from the satellite could not be solved.
+    LightTime {
+        spec: SignalSpec,
+        source: LightTimeError<EphemerisEvaluationError>,
+    },
     /// Block epoch construction failed.
     BlockEpoch { source: BlockEpochError },
     /// Waveform synthesis failed.
     WaveformSynthesis { source: WaveformSynthesisError },
+    /// Code-specific synthesis input could not be derived.
+    CodeSynthesisInput { source: CodeSynthesisInputError },
 }
 
 impl fmt::Display for EngineError {
@@ -488,11 +518,25 @@ impl fmt::Display for EngineError {
             Self::UnsupportedBroadcastEphemerisSignal { spec } => {
                 write!(f, "unsupported broadcast-ephemeris signal: {spec:?}")
             }
-            Self::BroadcastEphemerisProviderNotImplemented => {
-                f.write_str("broadcast-ephemeris provider is not implemented")
+            Self::EphemerisSelection { source } => {
+                write!(f, "broadcast ephemeris selection failed: {source}")
             }
+            Self::InvalidEffectGain { gain } => {
+                write!(f, "effect gain must be finite and non-negative: {gain}")
+            }
+            Self::InvalidAwgnSigma { sigma } => {
+                write!(f, "AWGN sigma must be finite and non-negative: {sigma}")
+            }
+            Self::LightTime { spec, source } => write!(
+                f,
+                "{:?} PRN {}: light-time solution failed: {source}",
+                spec.satellite.constellation, spec.satellite.number
+            ),
             Self::BlockEpoch { source } => {
                 write!(f, "block epoch construction failed: {source}")
+            }
+            Self::CodeSynthesisInput { source } => {
+                write!(f, "code synthesis input failed: {source}")
             }
             Self::WaveformSynthesis { source } => {
                 write!(f, "waveform synthesis failed: {source}")
@@ -504,10 +548,51 @@ impl fmt::Display for EngineError {
 impl std::error::Error for EngineError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Self::EphemerisSelection { source } => Some(source),
+            Self::LightTime { source, .. } => Some(source),
             Self::BlockEpoch { source } => Some(source),
             Self::WaveformSynthesis { source } => Some(source),
+            Self::CodeSynthesisInput { source } => Some(source),
             _ => None,
         }
+    }
+}
+
+/// GPS PRN 4 record of the `klingsor-rinex` navigation fixtures.
+#[cfg(test)]
+pub(crate) fn test_ephemeris() -> klingsor_nav::LnavEphemeris {
+    let toe = GpstTime::from_week_seconds(2427, 273_600.0).unwrap();
+    klingsor_nav::LnavEphemeris {
+        sat: klingsor_domain::SatelliteId::new(klingsor_domain::Constellation::Gps, 4),
+        iode: 167,
+        iodc: 423,
+        sva: 0,
+        svh: 0,
+        code: 1,
+        flag: Some(false),
+        toe,
+        toc: toe,
+        ttr: Some(GpstTime::from_week_seconds(2427, 266_418.0).unwrap()),
+        a: 5_153.685_520_172_f64.powi(2),
+        e: 3.795_596_887_358e-3,
+        i0: 9.725_226_247_624e-1,
+        omg0: 2.814_728_215_060,
+        omg: -2.898_299_130_729,
+        m0: -4.866_662_817_526e-1,
+        deln: 4.032_667_976_808e-9,
+        omgd: -7.921_401_386_735e-9,
+        idot: -1.103_617_398_666e-10,
+        crc: 223.6875,
+        crs: -146.5,
+        cuc: -7.599_592_208_862e-6,
+        cus: 8.244_067_430_496e-6,
+        cic: 6.519_258_022_308e-8,
+        cis: 3.725_290_298_462e-8,
+        fit: Some(klingsor_nav::LnavFitInterval::Hours(4.0)),
+        f0: 6.236_229_091_883e-5,
+        f1: 7.958_078_640_513e-13,
+        f2: 0.0,
+        tgd: Some(-4.656_612_873_077e-9),
     }
 }
 
@@ -669,40 +754,7 @@ mod tests {
 
     #[test]
     fn runtime_scenario_shares_non_empty_broadcast_navigation_data_arc() {
-        let toe = GpstTime::from_week_seconds(2427, 273_600.0).unwrap();
-        let eph = klingsor_nav::LnavEphemeris {
-            sat: SatelliteId::new(Constellation::Gps, 4),
-            iode: 167,
-            iodc: 423,
-            sva: 0,
-            svh: 0,
-            code: 1,
-            flag: Some(false),
-            toe,
-            toc: toe,
-            ttr: Some(GpstTime::from_week_seconds(2427, 266_418.0).unwrap()),
-            a: 5_153.685_520_172_f64.powi(2),
-            e: 3.795_596_887_358e-3,
-            i0: 9.725_226_247_624e-1,
-            omg0: 2.814_728_215_060,
-            omg: -2.898_299_130_729,
-            m0: -4.866_662_817_526e-1,
-            deln: 4.032_667_976_808e-9,
-            omgd: -7.921_401_386_735e-9,
-            idot: -1.103_617_398_666e-10,
-            crc: 223.6875,
-            crs: -146.5,
-            cuc: -7.599_592_208_862e-6,
-            cus: 8.244_067_430_496e-6,
-            cic: 6.519_258_022_308e-8,
-            cis: 3.725_290_298_462e-8,
-            fit: Some(klingsor_nav::LnavFitInterval::Hours(4.0)),
-            f0: 6.236_229_091_883e-5,
-            f1: 7.958_078_640_513e-13,
-            f2: 0.0,
-            tgd: Some(-4.656_612_873_077e-9),
-        };
-        let (nav_data, warnings) = BroadcastNavigationData::from_lnav([eph]).unwrap();
+        let (nav_data, warnings) = BroadcastNavigationData::from_lnav([test_ephemeris()]).unwrap();
         assert!(warnings.is_empty());
         assert_eq!(nav_data.lnav_ephemerides().len(), 1);
         let nav_arc = Arc::new(nav_data);

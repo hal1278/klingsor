@@ -93,7 +93,7 @@ klingsor-domain
 - `Inertial`, `Ecef` などの frame-tagged position and velocity
 - `EarthOrientationSpec` and frame conversion
 - GPST から他 time scale への変換および航法データ時刻の半週解決 (`adjust_week`)
-- light-time equation and geometry computation
+- light-time equation and geometry computation (local horizontal frame の elevation を含む)
 - `BroadcastNavigationData` and normalized broadcast navigation record validation / deduplication
 - broadcast ephemeris evaluation, つまり satellite position, velocity, and clock
 - LNAV subframe and word generation
@@ -127,6 +127,7 @@ klingsor-domain
 - signal code dispatch
 - GPS/QZSS assignment handling
 - nominal signal parameter catalog / lookup
+- `CodeSynthesisInput`
 - `CodeSynthesisInputProvider`
 
 `klingsor-waveform` は `RuntimeScenario`, `RuntimeSignalEntry`, `ProviderTopology`, `SignalBlockStateProvider`, CLI config shape, output backend を所有しない.
@@ -177,7 +178,7 @@ current scope では output を独立 crate にしない.
 
 ## Boundary Constraints
 
-`klingsor-waveform` は `SignalSpec` と `SignalBlockState` だけを受け取り, `RuntimeSignalEntry` 全体を受け取らない.
+`klingsor-waveform` は signal ごとに `SignalSpec`, `SignalBlockState`, SV 送信時刻だけを受け取り, `RuntimeSignalEntry` 全体を受け取らない.
 
 `klingsor-engine` は `SignalCode` ごとの synth implementation を直接分岐しない.
 `klingsor-engine` は RINEX などの外部航法ファイル形式に依存せず, 正規化済み `BroadcastNavigationData` を受け取る.

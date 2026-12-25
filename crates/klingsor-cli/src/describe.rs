@@ -43,8 +43,7 @@ fn write_description(text: &mut String, scenario: &RuntimeScenario) -> core::fmt
     writeln!(text, "signals:")?;
     for signal in scenario.signals() {
         let satellite = signal.spec.satellite;
-        let if_hz = intermediate_frequency_hz(&signal.spec, scenario.rf_channel())
-            .expect("a validated signal has a nominal frequency");
+        let if_hz = intermediate_frequency_hz(&signal.spec, scenario.rf_channel());
         writeln!(
             text,
             "  id={} {:?} PRN {} {:?} if_hz={if_hz}",
