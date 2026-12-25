@@ -54,9 +54,9 @@ semantic identity として外へ出さない.
 
 1. `ProviderTopology` を受け取る.
 2. `BroadcastEphemerisProviderSpec` (正規化済み `Arc<BroadcastNavigationData>` を含む) を受け取る.
-3. scenario start time and `BlockSpec` を受け取る.
-4. provider topology の signal に対して supported navigation data が存在することを検査する.
-5. run start に必要な ephemeris selection state を構築する.
+3. scenario start time, `BlockSpec`, `RfChannelSpec`, `EarthOrientationSpec`, and run の block 数を受け取る.
+4. provider topology の各 signal について, run の先頭から最終 block までの全 LNAV フレームに有効な放送暦があることを検査する.
+5. 同じ走査で, 実行を止めない条件を signal ごとに警告として集める.
 
 unsupported constellation, unsupported signal code, no eligible broadcast navigation record (対象衛星のレコード不在または全レコードが有効区間外), and non-finite navigation value は explicit validation error とする.
 `sv_health != 0` の扱いは `../architecture/models/navigation_data_model.md` に従い, current scope では警告を出してそのまま軌道・時計評価および LNAV 符号化を行う.

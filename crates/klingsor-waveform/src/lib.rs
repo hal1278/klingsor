@@ -16,6 +16,7 @@ mod code_input;
 mod code_input_provider;
 mod l1ca;
 
+pub use catalog::{lookup_nominal_parameters, NominalSignalParameters};
 pub use code_input::{CodeSynthesisInput, L1CaSynthesisInput};
 pub use code_input_provider::{CodeSynthesisInputError, CodeSynthesisInputProvider};
 

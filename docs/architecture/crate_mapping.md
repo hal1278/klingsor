@@ -93,7 +93,7 @@ klingsor-domain
 - `Inertial`, `Ecef` などの frame-tagged position and velocity
 - `EarthOrientationSpec` and frame conversion
 - GPST から他 time scale への変換および航法データ時刻の半週解決 (`adjust_week`)
-- light-time equation and geometry computation
+- light-time equation and geometry computation (local horizontal frame の elevation を含む)
 - `BroadcastNavigationData` and normalized broadcast navigation record validation / deduplication
 - broadcast ephemeris evaluation, つまり satellite position, velocity, and clock
 - LNAV subframe and word generation
