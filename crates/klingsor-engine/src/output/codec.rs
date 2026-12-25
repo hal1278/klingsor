@@ -16,6 +16,9 @@ pub enum OutputCodecSpec {
 const INT8_FULL_SCALE: f64 = i8::MAX as f64;
 
 impl OutputCodecSpec {
+    /// Largest encoded size of one sample among the codecs.
+    pub(crate) const BYTES_PER_SAMPLE: usize = 2;
+
     /// Appends encoded `samples` to `out` and returns how many I/Q components
     /// exceeded full scale. On error, `out` may hold part of `samples`.
     pub(crate) fn encode(

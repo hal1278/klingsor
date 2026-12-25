@@ -18,7 +18,11 @@ publish = false
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 num-complex = "0.4.6"
 rand_chacha = { version = "0.10.1", default-features = false }
+clap = { version = "4.6", features = ["derive"] }
+serde = { version = "1.0", features = ["derive"] }
+toml = "1.1"
 klingsor-domain = { path = "crates/klingsor-domain" }
 klingsor-nav = { path = "crates/klingsor-nav" }
 klingsor-rinex = { path = "crates/klingsor-rinex" }
 klingsor-waveform = { path = "crates/klingsor-waveform" }
+klingsor-engine = { path = "crates/klingsor-engine" }

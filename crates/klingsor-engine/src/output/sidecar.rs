@@ -7,7 +7,8 @@ use crate::runtime::EngineError;
 use super::OutputCodecSpec;
 
 /// Returns the PocketSDR sidecar path `<path>.tag`.
-pub(crate) fn tag_path(path: &Path) -> PathBuf {
+#[must_use]
+pub fn tag_path(path: &Path) -> PathBuf {
     path.with_added_extension("tag")
 }
 
