@@ -274,6 +274,13 @@ mod tests {
             (finite, [0.0; 3], infinite, [0.0; 3]),
             (finite, [0.0; 3], satellite_m, nan),
             (finite, [0.0; 3], satellite_m, infinite),
+            // Both endpoints are finite, but their separation overflows.
+            (
+                [-f64::MAX, 0.0, 0.0],
+                [0.0; 3],
+                [f64::MAX, 0.0, 0.0],
+                [0.0; 3],
+            ),
         ];
         for (rx_position, rx_velocity, tx_position, tx_velocity) in cases {
             let result = solve_light_time(

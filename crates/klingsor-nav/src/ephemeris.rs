@@ -378,6 +378,23 @@ mod tests {
             .unwrap()
         };
 
+        // A reception just after rollover was transmitted in the previous week.
+        // Reconstruct the range in the ECEF axes at transmission, keeping the
+        // receiver at its reception event.
+        let arrival = toe() + GpstDuration::from_milliseconds(10);
+        let crossing = solve(arrival);
+        let emission = crossing.transmission_time();
+        assert!(emission < toe());
+        let (rx, velocity) = earth_orientation.ecef_to_inertial(
+            arrival,
+            receiver,
+            Velocity::from_meters_per_second([0.0; 3]),
+        );
+        let (rx_at_tx, _) = earth_orientation.inertial_to_ecef(emission, rx, velocity);
+        let tx = selected.evaluate(emission).unwrap().position();
+        let range = (tx.vector() - rx_at_tx.vector()).norm();
+        assert!((crossing.range_meters() - range).abs() <= 3e-8);
+
         let reception_time = toe() + GpstDuration::from_seconds(600);
         let step = GpstDuration::from_milliseconds(100);
         let derivative = (solve(reception_time + step).range_meters()

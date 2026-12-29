@@ -451,7 +451,20 @@ mod tests {
         ));
 
         let mut eph = sample_gps();
-        eph.toc = eph.toe - GpstDuration::from_seconds(HALF_WEEK_SECONDS + 1);
+        let half_week = GpstDuration::from_seconds(HALF_WEEK_SECONDS);
+        let tick = GpstDuration::from_attoseconds(1);
+        for limit in [-half_week, half_week] {
+            eph.toc = eph.toe + limit;
+            assert!(BroadcastNavigationData::from_lnav([eph]).is_ok());
+        }
+        for offset in [-half_week - tick, half_week + tick] {
+            eph.toc = eph.toe + offset;
+            assert!(matches!(
+                BroadcastNavigationData::from_lnav([eph]),
+                Err(BroadcastNavigationError::TimeConsistency { .. })
+            ));
+        }
+        eph.toc = GpstTime::from_attoseconds_since_epoch(i128::MIN);
         assert!(matches!(
             BroadcastNavigationData::from_lnav([eph]),
             Err(BroadcastNavigationError::TimeConsistency { .. })
@@ -661,6 +674,18 @@ mod tests {
             Err(BroadcastNavigationError::ConflictingDuplicate { field: "toc", .. })
         ));
 
+        for (expected, other) in [
+            ("svh", LnavEphemeris { svh: 1, ..base }),
+            ("sva", LnavEphemeris { sva: 1, ..base }),
+            ("code", LnavEphemeris { code: 2, ..base }),
+        ] {
+            assert!(matches!(
+                BroadcastNavigationData::from_lnav([base, other]),
+                Err(BroadcastNavigationError::ConflictingDuplicate { field, .. })
+                    if field == expected
+            ));
+        }
+
         let mut fit_conflict = base;
         fit_conflict.fit = Some(LnavFitInterval::Hours(6.0));
         assert!(matches!(
@@ -671,6 +696,9 @@ mod tests {
         let q_base = sample_qzss();
         let mut q_none_tgd = q_base;
         q_none_tgd.tgd = None;
+        let (merged, _) = BroadcastNavigationData::from_lnav([q_none_tgd, q_none_tgd]).unwrap();
+        assert_eq!(merged.lnav_ephemerides().len(), 1);
+        assert_eq!(merged.lnav_ephemerides()[0].tgd, None);
         assert!(matches!(
             BroadcastNavigationData::from_lnav([q_base, q_none_tgd]),
             Err(BroadcastNavigationError::ConflictingDuplicate { field: "tgd", .. })
