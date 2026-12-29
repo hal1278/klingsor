@@ -22,6 +22,7 @@ const CLOCK_DRIFT_TOLERANCE_S_PER_S: f64 = 5e-19;
 
 struct Case {
     row: &'static str,
+    eph: LnavEphemeris,
     selected: SelectedEphemeris,
     time: GpstTime,
     position_m: [f64; 3],
@@ -97,6 +98,7 @@ fn parse_case(row: &'static str) -> Case {
     let (data, _) = BroadcastNavigationData::from_lnav([eph]).unwrap();
     Case {
         row,
+        eph,
         selected: select_ephemeris(&data, SignalSpec::new(sat, SignalCode::L1CA), toe).unwrap(),
         time: toe + GpstDuration::try_from_seconds_f64(offset_s).unwrap(),
         position_m: [x_m, y_m, z_m],
@@ -107,6 +109,44 @@ fn parse_case(row: &'static str) -> Case {
 fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     let [x, y, z] = core::array::from_fn(|i| a[i] - b[i]);
     f64::hypot(f64::hypot(x, y), z)
+}
+
+#[test]
+fn fixture_retains_orbit_and_clock_coverage() {
+    let cases = cases();
+    for system in [Constellation::Gps, Constellation::Qzss] {
+        let rows = || cases.iter().filter(|c| c.eph.sat.constellation == system);
+        assert!(
+            rows().any(|c| c.time < c.eph.toe),
+            "missing {system:?} before toe"
+        );
+        assert!(
+            rows().any(|c| c.time == c.eph.toe),
+            "missing {system:?} at toe"
+        );
+        assert!(
+            rows().any(|c| c.time > c.eph.toe),
+            "missing {system:?} after toe"
+        );
+    }
+    assert!(
+        cases.iter().any(|c| c.eph.toe != c.eph.toc),
+        "missing distinct toe and toc"
+    );
+    // A nonzero f2 sampled only at toc would not exercise the quadratic term.
+    assert!(
+        cases.iter().any(|c| {
+            let dt = (c.time - c.eph.toc).as_seconds_f64();
+            (c.eph.f2 * dt * dt).abs() > CLOCK_TOLERANCE_S
+        }),
+        "missing a measurable quadratic clock correction"
+    );
+    assert!(
+        cases
+            .iter()
+            .any(|c| { c.time.to_week_tow().unwrap().0 != c.eph.toe.to_week_tow().unwrap().0 }),
+        "missing a sample across a GPS week boundary"
+    );
 }
 
 #[test]

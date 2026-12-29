@@ -508,6 +508,58 @@ mod tests {
     }
 
     #[test]
+    fn schedule_selection_and_message_switch_together_at_week_rollover() {
+        use crate::lnav::{evaluate_lnav, select_lnav_ephemeris};
+        use crate::{ephemeris_schedule, select_ephemeris, BroadcastNavigationData};
+        use klingsor_domain::{GpstDuration, SignalCode, SignalSpec};
+
+        let rollover = gpst(2048, 0.0);
+        let tick = GpstDuration::from_attoseconds(1);
+        let first = rollover - tick;
+        let last = rollover + tick;
+        // Two eligible records tie at the first frame of the new week.
+        let offset = GpstDuration::from_seconds(1_920);
+        for sat in [GPS, QZSS] {
+            let old = LnavEphemeris {
+                flag: (sat == GPS).then_some(false),
+                ..test_ephemeris(sat, rollover - offset)
+            };
+            let new = LnavEphemeris {
+                iode: 2,
+                iodc: 258,
+                flag: old.flag,
+                ..test_ephemeris(sat, rollover + offset)
+            };
+            let (data, _) = BroadcastNavigationData::from_lnav([new, old]).unwrap();
+            let signal = SignalSpec::new(sat, SignalCode::L1CA);
+            let select = |time| select_ephemeris(&data, signal, time).unwrap();
+            let schedule = ephemeris_schedule(&data, signal, first, last).unwrap();
+            assert_eq!(
+                schedule,
+                [(first, select(first)), (rollover, select(rollover))]
+            );
+
+            for (time, expected, week) in [(first, old, 1023), (rollover, new, 0), (last, new, 0)] {
+                let record = select_lnav_ephemeris(&data, sat, time).unwrap();
+                assert_eq!(*record, expected);
+                assert_eq!(
+                    select(time).evaluate(time).unwrap(),
+                    evaluate_lnav(record, time).unwrap()
+                );
+
+                let frame = LnavFrame::encode(record, frame_start_lnav(time).unwrap()).unwrap();
+                assert_eq!(read(&frame, 1, &[(61, 10)]), week);
+                assert_eq!(
+                    read(&frame, 1, &[(83, 2), (211, 8)]),
+                    u32::from(expected.iodc)
+                );
+                assert_eq!(read(&frame, 2, &[(61, 8)]), u32::from(expected.iode));
+                assert_eq!(read(&frame, 3, &[(271, 8)]), u32::from(expected.iode));
+            }
+        }
+    }
+
+    #[test]
     fn subframes_4_and_5_are_dummy_pages() {
         let gps = encode(&gps_ephemeris());
         let qzss = encode(&test_ephemeris(QZSS, gpst(2427, 273_600.0)));
